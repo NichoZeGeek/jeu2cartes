@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Cartes – salon v11</title>
+<style>/*CSS*/</style></head><body>
+<header><b id=ttl>Coinche</b><button id=sc onclick="scClick()"></button><span id=ct hidden onclick="BU.bigCon()"></span></header>
+<main>
+<section id=admin></section>
+<section id=player hidden>
+ <div class=vt><div class=seg id=vseg></div><div class=seg id=fseg></div></div>
+ <div class=felt id=felt><div id=cam><div id=seats></div><div id=deck></div><div class=board id=board></div><div id=piles></div></div><div id=stage></div></div>
+ <div id=zoom></div>
+ <div id=bottom><div id=panel></div><div id=hand></div></div>
+</section><section id=libre hidden><div id=lbapp></div></section></main>
+<nav><button id=tA class=on onclick="tab('A')">⚙ Admin</button><button id=tP onclick="tab('P')">🃏 Joueur</button></nav>
+<div id=sh onclick="if(event.target===this)closeSh()"><div id=shc></div></div>
+<script>/*JS*/</script></body></html>
