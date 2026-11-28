@@ -13,7 +13,7 @@ function mount(t){T=t;V=null;seen=0;hord=[];sel=null;shown=-1;fatal=null;$('#pla
 function render(v){const first=!V||V.salon.code!==v.salon.code;V=v;if(v.phase==='lobby'){lobby();return}
  if(first||v.seq<seen){seen=v.seq;shown=v.phase==='end'||v.phase==='over'?v.round:-1}
  else if(v.events.some(e=>e.n>seen)){const ev=v.events.filter(e=>e.n>seen);if(ev.length>14)seen=v.seq;else handle(ev)}
- syncHand();paint();if((v.phase==='end'||v.phase==='over')&&shown!==v.round){shown=v.round;queue=queue.then(()=>sleep(900)).then(()=>{if(V.phase==='end'||V.phase==='over')endSheet()})}}
+ syncHand();paint();if((v.phase==='end'||v.phase==='over')&&shown!==v.round){shown=v.round;queue=queue.then(()=>sleep(700)).then(()=>{const r=V.res;if(r&&SKIN()==='toon'){const cap=r.pts.some(x=>x>=250);burst(V.phase==='over'?(V.scores[V.me&1]>=V.scores[1-(V.me&1)]?'VICTOIRE !':'DÉFAITE…'):cap?'CAPOT !':r.made?'RÉUSSI !':'CHUTÉ !',r.made===((r.tk)===(V.me&1))?'green':'pink');if(cap||V.phase==='over')shake();return sleep(1300)}}).then(()=>{if(V.phase==='end'||V.phase==='over')endSheet()})}}
 function syncHand(){const h=V.hand;hord=hord.filter(c=>h.includes(c));const fresh=h.filter(c=>!hord.includes(c));if(fresh.length){hord.push(...fresh);if(fresh.length>=5||V.tn===0&&V.phase==='play'&&!ann.sorted){doSort(true);if(V.phase==='play')ann.sorted=1}}
  if(V.phase!=='play')ann.sorted=0;if(sel!=null&&!h.includes(sel))sel=null}
 function lobby(){$('#ttl').textContent=base()+' – salon '+V.salon.code;$('#sc').textContent='';$('#ct').hidden=true;$('#vseg').innerHTML='';$('#fseg').innerHTML='';$('#seats').innerHTML='';$('#deck').innerHTML='';$('#board').innerHTML='';$('#piles').innerHTML='';$('#hand').innerHTML='';
@@ -25,7 +25,7 @@ function paint(){const v=V,me=v.me,L=v.legal;if(fatal)return;
  $('#fseg').innerHTML=[['all','Tout'],['board','Plateau'],['hand','Ma main']].map(([k,l])=>`<button class="${focus===k?'on':''}" onclick="BU.setF('${k}')">${l}</button>`).join('');
  const lastBid={};for(const x of v.bid.log)lastBid[x.p]=x;
  $('#seats').innerHTML=[0,1,2,3].map(p=>{const r=rel(p),s=v.salon.seats[p],tk=v.phase==='bid'&&lastBid[p]?(lastBid[p].t==='pass'?'Passe':lastBid[p].t==='take'?'Prend '+sy(lastBid[p].s):bt(lastBid[p].v,lastBid[p].s)):(v.bid.by===p&&v.trump&&v.phase!=='bid'?'★ '+bt(v.bid.value,v.bid.suit):''),an=(v.ann.find(a=>a.p===p)||{}).labels;
-  return`<div class="seat ${v.dealer===p?'dl':''} ${v.turn===p&&!L.oral?'tn':''} ${L.dealTo&&opt.pat==='man'?'tg':''}" id="s${p}" onclick="BU.seatTap(${p})" style="left:${SPOS[r][0]}%;top:${SPOS[r][1]}%">${tk?`<u onclick="event.stopPropagation();BU.big(${p})">${tk}</u>`:''}<span>${s.name[0].toUpperCase()}<i>${v.counts[p]}</i></span><small>${nm(p)}${s.type==='human'&&!s.joined&&p!==me&&T&&T.kind==='remote'?' ⚠':''}</small>${an?`<s class=an>📣 ${an.join(', ')}</s>`:''}${r?`<div class=fan id="f${p}">${fan(v.counts[p])}</div>`:''}</div>`}).join('');
+  return`<div class="seat pos${r} ${v.dealer===p?'dl':''} ${v.turn===p&&!L.oral?'tn':''} ${L.dealTo&&opt.pat==='man'?'tg':''}" id="s${p}" onclick="BU.seatTap(${p})" style="left:${SPOS[r][0]}%;top:${SPOS[r][1]}%">${tk?`<u onclick="event.stopPropagation();BU.big(${p})">${tk}</u>`:''}<span>${SKIN()==='toon'?avatar(p,s.type==='ai'):s.name[0].toUpperCase()}<i>${v.counts[p]}</i></span><small>${nm(p)}${s.type==='human'&&!s.joined&&p!==me&&T&&T.kind==='remote'?' ⚠':''}</small>${an?`<s class=an>📣 ${an.join(', ')}</s>`:''}${r?`<div class=fan id="f${p}">${fan(v.counts[p])}</div>`:''}</div>`}).join('');
  const dk=$('#deck');dk.innerHTML=v.phase==='prep'&&v.deckN?'<div class="c back"></div>'.repeat(5)+`<em>${v.deckN} cartes</em>`:'';
  const tb=holdTrick&&v.lastTrick?v.lastTrick.cards:v.table,turned=v.phase==='bid'&&v.bid.turned!=null?[{p:-1,c:v.bid.turned}]:[];
  $('#board').innerHTML=[...turned,...tb].map(x=>{const o=x.p<0?[0,0]:BOFF[rel(x.p)];return cardH(co(x.c),'',`transform:translate(calc(-50% + ${o[0]}px),calc(-50% + ${o[1]}px)) rotate(${(x.c*37%26)-13}deg);${pend.has(x.c)?'visibility:hidden':''}`)}).join('');
@@ -85,9 +85,9 @@ async function onEvent(e){const vis=!$('#player').hidden;
   case 'trick':{if(vis){await sleep(900);const k=(e.w&1),pl=ctr($('#pl'+(k===(V.me&1)?(V.me&1):k))),els=[...$('#board').children];els.forEach(x=>{const c=ctr(x);x.style.transition='translate .7s ease-in,scale .7s ease-in,opacity .7s ease-in';x.style.translate=`${pl.x-c.x}px ${pl.y-c.y}px`;x.style.scale='.4';x.style.opacity='.25'});await sleep(760)}holdTrick=false;paint();break}
   case 'dealt1':if(vis&&$('#deck')&&$('#s'+e.to)){fly(ctr($('#deck')),ctr($('#s'+e.to)),'<div class="c back"></div>',(e.n%9)*5-20,40,30).then(snap)}break;
   case 'adjust':toast(nmp(e.p)+' a corrigé le score');break;
-  case 'belote':toast(nmp(e.p)+' : Belote !');break;
-  case 'coinche':toast(nmp(e.p)+' coinche !');break;
-  case 'redeal':toast('Personne ne prend : on redonne');break;
+  case 'belote':burst('BELOTE !','sun');break;
+  case 'coinche':burst('COINCHE !','pink');shake();break;
+  case 'redeal':burst('ON REDONNE !','blue');break;
   case 'declare':toast(`${nmp(e.p)} annonce : ${e.labels.join(', ')}`);break}}
 /* ---------- feuilles ---------- */
 function resText(h){const n=nmp(h.by);return h.variant==='classic'?`${n} ${sy(h.suit)} – ${h.made?'réussi':'dedans'}`:`${n} ${bt(h.value,h.suit)}${h.coinched?' coinché':''} – ${h.made?'réussi':'chuté'}`}
@@ -113,7 +113,7 @@ function players(){const c=T.config();if(!c)return;sheet(`<h2 style="margin-top:
 const seat=async(i,k,v)=>{await T.admin({op:'seat',i,[k]:v});players()};
 const cover=(name,cb)=>{let c=document.getElementById('cover');if(!c){c=document.createElement('div');c.id='cover';document.body.appendChild(c)}c.innerHTML=`<h2>Passez l’appareil à ${name}</h2><button class=cta onclick="BU.uncover()">Je suis ${name}</button>`;c.hidden=false;BU._cb=cb};
 const uncover=()=>{const c=document.getElementById('cover');if(c)c.remove();const f=BU._cb;BU._cb=null;f&&f()};
-return{mount,render,tap,act,undo,recount,adjSheet,rcStep(d){RC.i+=d;rc()},adj(k,d){MR[k]=Math.max(0,MR[k]+d);adjSheet(0)},async adjOk(){const r=await T.act({t:'adjust',rd:MR});closeSh();if(r&&r.err)toast(r.err);else toast('Score corrigé')},
+return{repaint(){if(V&&V.phase!=='lobby')paint()},mount,render,tap,act,undo,recount,adjSheet,rcStep(d){RC.i+=d;rc()},adj(k,d){MR[k]=Math.max(0,MR[k]+d);adjSheet(0)},async adjOk(){const r=await T.act({t:'adjust',rd:MR});closeSh();if(r&&r.err)toast(r.err);else toast('Score corrigé')},
  oral(){const ov=$('#ov'),oc=$('#oc');act({t:'oral',by:+$('#op').value,v:ov?+ov.value:0,s:$('#os').value,coinched:!!(oc&&oc.checked)})},
  seatTap(p){if(V&&V.legal.dealTo&&opt.pat==='man')act({t:'dealTo',to:p})},sort:()=>doSort(false),unsort(){if(!prevOrd)return;const o=prevOrd;prevOrd=null;flip(()=>{hord.sort((a,b)=>o.indexOf(a)-o.indexOf(b));handR()});panelR()},
  o(k,v,q){opt[k]=v;if(!q)paint()},opt,pats:()=>V.legal.patterns,pb(k,v){pb[k]=v;panelR()},pbv:()=>pb,setF(k){focus=k;paint()},unsel(){sel=null;$('#zoom').className='';handR();panelR()},

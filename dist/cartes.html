@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Cartes – salon v11</title>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Jeu 2 Cartes</title>
+<meta name="theme-color" content="#14101f"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Bangers&family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
 <style>@property --cw{syntax:'<length>';inherits:true;initial-value:54px}
 :root{--bg:#f3efe4;--fg:#1d2a24;--mut:#68756d;--card:#fffdf6;--line:#d8d1bd;--felt:#1f5a42;--felt2:#123a2b;--brass:#b98a2e;--back:repeating-linear-gradient(45deg,#7a1f2b 0 4px,#5e1520 4px 8px);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101c16;--fg:#efe9d8;--mut:#9aa89f;--card:#1a2a22;--line:#2d4137}}
@@ -75,9 +76,9 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1p
 #ct{cursor:pointer;background:#f6f0e1;color:#1b1b1b}
 .vb{flex:none;font-size:19px;padding:9px 13px;border-radius:12px;border:1px solid #3b5a4a;background:#16352a;color:#f6f0e1}.vb.on{border-color:var(--brass);box-shadow:inset 0 0 0 2px var(--brass)}.vb:disabled{opacity:.3}
 .sb{flex:none;font-size:32px;line-height:1;width:60px;height:52px;border-radius:12px;border:3px solid transparent;background:#f6f0e1;color:#1b1b1b}.sb.r{color:#b3342f}.sb.on{border-color:var(--brass);box-shadow:0 0 0 3px #b98a2e99}
-.seat u{font-size:15px;top:-31px;padding:2px 10px;cursor:pointer;box-shadow:0 2px 6px #0007}.seat:nth-child(3) u{top:auto;bottom:-30px}.seat u.ct{background:var(--brass);color:#1a1405}
+.seat u{font-size:15px;top:-31px;padding:2px 10px;cursor:pointer;box-shadow:0 2px 6px #0007}.seat.pos2 u{top:auto;bottom:-30px}.seat u.ct{background:var(--brass);color:#1a1405}
 .an{display:block;font-size:11px;background:#b98a2e;color:#1a1405;border-radius:8px;padding:0 6px;text-decoration:none;margin-top:1px;white-space:nowrap;max-width:130px;overflow:hidden;text-overflow:ellipsis;margin-left:-25px}
-.fan{position:absolute;width:0;height:0;pointer-events:none}.seat:nth-child(2) .fan{left:66px;top:22px;transform:rotate(90deg)}.seat:nth-child(3) .fan{left:68px;top:14px;transform:rotate(180deg)}.seat:nth-child(4) .fan{left:14px;top:22px;transform:rotate(-90deg)}
+.fan{position:absolute;width:0;height:0;pointer-events:none}.seat.pos1 .fan{left:66px;top:22px;transform:rotate(90deg)}.seat.pos2 .fan{left:68px;top:14px;transform:rotate(180deg)}.seat.pos3 .fan{left:14px;top:22px;transform:rotate(-90deg)}
 .seat .fan i{position:absolute;left:-8px;top:-24px;right:auto;padding:0;font-size:0;width:16px;height:24px;border-radius:2px;background:var(--back);box-shadow:inset 0 0 0 1px #f6f0e1,0 1px 2px #0009;transform-origin:50% 46px}
 .up{width:36px;height:52px;border:1.5px dashed var(--mut);border-radius:6px;display:grid;place-items:center;color:var(--mut);font-size:11px;text-align:center;cursor:pointer}
 .lb{border:1.5px solid var(--line);background:var(--card);border-radius:10px;padding:8px 12px}
@@ -116,8 +117,167 @@ textarea.js{width:100%;height:230px;box-sizing:border-box;font:12px/1.35 ui-mono
 #lpanel select,.lbm select{background:#16352a;color:#f6f0e1;border:1px solid #3b5a4a;border-radius:8px;padding:5px}
 .c.dim{filter:brightness(.6)}
 #panel select{background:#16352a;color:#f6f0e1;border:1px solid #3b5a4a;border-radius:8px;padding:6px 8px;font-size:15px}
+
+/* ================= Thème « Toon » : contours encrés, couleurs saturées, rayons d'action, bulles de BD =================
+   Tout est préfixé html[data-skin=toon] : le thème classique reste intact. */
+html[data-skin=toon]{--ink:#14101f;--sun:#ffd60a;--fire:#ff7a00;--pink:#ff3d7f;--sky:#2fa8ff;--violet:#5b21d9;--lime:#3ddc84;
+ --bg:#2fa8ff;--fg:#14101f;--mut:#45406a;--card:#fff;--line:#14101f;--felt:#6c2bd9;--felt2:#24094f;--brass:#ffd60a;
+ --toonfont:'Fredoka','Baloo 2','Nunito',ui-rounded,system-ui,sans-serif;--punch:'Bangers','Impact','Arial Black',sans-serif;
+ --hard:3px 3px 0 var(--ink);--hard2:5px 5px 0 var(--ink)}
+@media(prefers-color-scheme:dark){html[data-skin=toon]:not([data-theme=light]){--bg:#1b0f45;--mut:#5e5885}}
+html[data-skin=toon][data-theme=dark]{--bg:#1b0f45}
+html[data-skin=toon] body{font-family:var(--toonfont);font-weight:500;
+ background:radial-gradient(circle at 20% 15%,#ffffff55 0 2px,transparent 3px) 0 0/14px 14px,linear-gradient(170deg,#58c0ff,var(--bg) 55%,#1c6fd8)}
+@media(prefers-color-scheme:dark){html[data-skin=toon]:not([data-theme=light]) body{background:radial-gradient(circle,#ffffff22 0 1.5px,transparent 2.5px) 0 0/16px 16px,linear-gradient(170deg,#2d1670,#14093a)}}
+
+/* ---- en-tête et barre d'onglets ---- */
+html[data-skin=toon] header{background:var(--ink);padding:8px 12px;border-bottom:3px solid var(--ink);box-shadow:0 3px 0 var(--pink)}
+html[data-skin=toon] header b{font:400 26px/1 var(--punch);letter-spacing:1px;color:var(--sun);transform:rotate(-2deg);text-shadow:2px 2px 0 var(--pink),-1px -1px 0 var(--ink)}
+html[data-skin=toon] #sc,html[data-skin=toon] #ct{white-space:nowrap}html[data-skin=toon] header b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:84px;font-size:23px}html[data-skin=toon] header{gap:8px}
+html[data-skin=toon] .pile[style*="top:22%"]{top:9%!important;left:85%!important}html[data-skin=toon] .pile[style*="top:80%"]{top:91%!important;left:15%!important}
+html[data-skin=toon] #sc{font:400 17px var(--punch);letter-spacing:.5px;background:var(--sun);color:var(--ink);border:2.5px solid #fff;border-radius:12px;padding:2px 10px;box-shadow:2px 2px 0 var(--pink)}
+@media(max-width:520px){html[data-skin=toon] #ct{display:none!important}}
+html[data-skin=toon] #ct{font:400 17px var(--punch);background:#fff;color:var(--ink);border:2.5px solid var(--sun);border-radius:12px;padding:2px 10px}
+html[data-skin=toon] nav{background:var(--ink);gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px))}
+html[data-skin=toon] nav button{font:400 20px var(--punch);letter-spacing:1px;color:#cfc8ff;border-radius:14px;padding:8px;border:2.5px solid transparent}
+html[data-skin=toon] nav button.on{background:var(--sun);color:var(--ink);border-color:#fff;box-shadow:3px 3px 0 var(--pink)}
+
+/* ---- page d'administration : une grande carte BD ---- */
+html[data-skin=toon] #admin{background:var(--card);margin:10px auto;width:calc(100% - 20px);border:3px solid var(--ink);border-radius:24px;box-shadow:var(--hard2);padding:16px 16px 22px}
+html[data-skin=toon] #admin>h2:first-child{font:400 34px/1 var(--punch);letter-spacing:1px;color:var(--sun);-webkit-text-stroke:1.5px var(--ink);text-shadow:3px 3px 0 var(--ink);margin:2px 0 10px;transform:rotate(-1.5deg)}
+html[data-skin=toon] h2{font:400 22px/1.1 var(--punch);letter-spacing:.8px;display:inline-block;background:var(--sun);border:2.5px solid var(--ink);border-radius:8px;padding:2px 10px 0;box-shadow:var(--hard);transform:rotate(-1deg);margin:20px 0 8px}
+html[data-skin=toon] #shc h2{display:block;background:none;border:0;box-shadow:none;transform:none;padding:0;font-size:26px}
+html[data-skin=toon] .m{color:var(--mut);font-weight:500}
+html[data-skin=toon] .f{border-bottom:2px dotted #14101f44;font-weight:600}
+html[data-skin=toon] select,html[data-skin=toon] input[type=number],html[data-skin=toon] input[type=text],html[data-skin=toon] .zrow select,html[data-skin=toon] .zrow input[type=text]{font-family:var(--toonfont);font-weight:600;border:2.5px solid var(--ink);border-radius:12px;background:#fff;color:var(--ink);padding:6px 10px}
+html[data-skin=toon] input[type=checkbox],html[data-skin=toon] input[type=range]{accent-color:var(--pink);width:22px;height:22px}html[data-skin=toon] input[type=range]{width:auto;height:auto}
+html[data-skin=toon] .seg{border:2.5px solid var(--ink);border-radius:14px;box-shadow:var(--hard);background:#fff}
+html[data-skin=toon] .seg button{font-weight:700;color:var(--ink)}html[data-skin=toon] .seg button+button{border-left:2px solid var(--ink)}
+html[data-skin=toon] .seg button.on{background:var(--sun);color:var(--ink)}
+html[data-skin=toon] .ex{border-left:4px solid var(--pink)}
+html[data-skin=toon] .zrow{border:2.5px solid var(--ink);border-radius:16px;box-shadow:var(--hard);background:#fff}
+html[data-skin=toon] .zrow .f{border:0}
+html[data-skin=toon] .lb{font-weight:700;border:2.5px solid var(--ink);border-radius:14px;background:#fff;box-shadow:var(--hard);transition:transform .08s,box-shadow .08s}
+html[data-skin=toon] .lb.on{background:var(--sun)}
+html[data-skin=toon] .cta{font:400 24px/1 var(--punch);letter-spacing:1.2px;padding:14px;border:3px solid var(--ink);border-radius:18px;background:var(--sun);color:var(--ink);box-shadow:var(--hard2);transition:transform .08s,box-shadow .08s}
+html[data-skin=toon] .cta.alt{background:#fff;font-size:20px;box-shadow:var(--hard)}
+html[data-skin=toon] .cta:active,html[data-skin=toon] .lb:active,html[data-skin=toon] .chip:active,html[data-skin=toon] .bar button:active,html[data-skin=toon] .vb:active,html[data-skin=toon] .sb:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--ink)}
+html[data-skin=toon] .cta:disabled{opacity:.45}
+html[data-skin=toon] .bk .c{border:2.5px solid var(--ink);box-shadow:2px 2px 0 var(--ink)}html[data-skin=toon] .bk .c.on{outline:3px solid var(--pink);outline-offset:2px}
+html[data-skin=toon] .up{border:2.5px dashed var(--ink);color:var(--ink);font-weight:700;border-radius:8px}
+html[data-skin=toon] textarea.js{border:2.5px solid var(--ink);border-radius:14px}
+/* sélecteur de thème */
+.skins{display:flex;gap:10px;margin:6px 0 4px}
+.skins button{flex:1;border-radius:16px;padding:10px 8px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-weight:700}
+.skins .pv{width:100%;height:46px;border-radius:10px}
+.skins .toonpv{background:repeating-conic-gradient(from 0deg at 50% 60%,#7c3aed 0 8deg,#5b21d9 8deg 16deg);border:2.5px solid #14101f;position:relative}
+.skins .toonpv:after{content:'POW!';position:absolute;inset:0;display:grid;place-items:center;font:400 24px var(--punch,Impact);color:#ffd60a;-webkit-text-stroke:1.2px #14101f;text-shadow:2px 2px 0 #14101f}
+.skins .classpv{background:radial-gradient(ellipse,#1f5a42,#123a2b);border:1.5px solid #0b2a1e}
+.skins button.on{outline:3px solid var(--pink,#b98a2e);outline-offset:2px}
+html[data-skin=toon] .skins button{border:2.5px solid var(--ink);background:#fff;box-shadow:var(--hard)}
+
+/* ---- la table : une arène violette avec rayons d'action ---- */
+html[data-skin=toon] #player,html[data-skin=toon] .lbm{background:radial-gradient(circle,#ffffff14 0 1.2px,transparent 2px) 0 0/12px 12px,var(--felt2)}
+html[data-skin=toon] .felt,html[data-skin=toon] .twrap{margin:2px 8px;border-radius:28px;border:3px solid var(--ink);
+ background:repeating-conic-gradient(from 0deg at 50% 52%,#ffffff10 0 6deg,transparent 6deg 14deg),radial-gradient(circle at 50% 52%,#a066ff 0,var(--felt) 38%,#3a1285 100%);
+ box-shadow:inset 0 0 0 3px #ffffff30,0 5px 0 var(--ink)}
+html[data-skin=toon] .felt::after{content:'';position:absolute;left:50%;top:52%;width:150px;height:150px;transform:translate(-50%,-50%);border-radius:50%;border:3px dashed #ffffff30;pointer-events:none}
+html[data-skin=toon] .vt .seg{background:#ffffff14;border-color:#ffffff55;box-shadow:none}
+html[data-skin=toon] .vt .seg button{color:#fff;font-weight:700;white-space:nowrap;font-size:13px;padding:6px 3px}html[data-skin=toon] .vt .seg button+button{border-left-color:#ffffff55}
+html[data-skin=toon] .vt .seg button.on{background:var(--sun);color:var(--ink)}
+html[data-skin=toon] [style*="#a9c4b2"],html[data-skin=toon] [style*="#cfe0d3"]{color:#e9ddff!important;font-weight:600}
+
+/* sièges : personnages, aura quand c'est son tour, bulles de BD */
+html[data-skin=toon] .seat{width:84px;font-family:var(--toonfont)}
+html[data-skin=toon] .seat.pos2{transform:translate(-50%,-32%)}html[data-skin=toon] .seat.pos0{transform:translate(-50%,-70%)}
+html[data-skin=toon] .seat.pos1 .fan{left:78px;top:26px}html[data-skin=toon] .seat.pos2 .fan{left:80px;top:18px}html[data-skin=toon] .seat.pos3 .fan{left:6px;top:26px}
+html[data-skin=toon] .seat>span{width:46px;height:46px;background:#fff;border:3px solid var(--ink);box-shadow:var(--hard);overflow:visible;padding:0;font:400 22px var(--punch)}
+html[data-skin=toon] .seat>span svg{width:100%;height:100%;display:block;border-radius:50%}
+html[data-skin=toon] .seat.tn>span{border-color:var(--ink);animation:bob 1.1s ease-in-out infinite}
+html[data-skin=toon] .seat.tn>span::before{content:'';position:absolute;inset:-11px;border-radius:50%;z-index:-1;
+ background:repeating-conic-gradient(var(--sun) 0 18deg,#ff9e0a 18deg 30deg,transparent 30deg 40deg);
+ -webkit-mask:radial-gradient(circle,transparent 58%,#000 60%);mask:radial-gradient(circle,transparent 58%,#000 60%);animation:spin 2.4s linear infinite;filter:drop-shadow(0 0 6px #ffd60a)}
+@keyframes spin{to{transform:rotate(360deg)}}@keyframes bob{50%{transform:translateY(-3px)}}
+html[data-skin=toon] .seat.tg>span{box-shadow:0 0 0 4px var(--sun),var(--hard)}
+html[data-skin=toon] .seat>span>i{right:-12px;top:-8px;background:var(--pink);color:#fff;border:2px solid var(--ink);font:400 14px/1 var(--punch);padding:2px 6px;border-radius:10px}
+html[data-skin=toon] .seat small{display:inline-block;margin-top:3px;font-weight:700;font-size:13px;color:#fff;text-shadow:1.5px 1.5px 0 var(--ink),-1px -1px 0 var(--ink),1px -1px 0 var(--ink),-1px 1px 0 var(--ink)}
+html[data-skin=toon] .seat.dl small:after{content:" D";font:400 13px var(--punch);color:var(--ink);background:var(--sun);border:2px solid var(--ink);border-radius:50%;padding:0 4px;margin-left:3px;text-shadow:none}
+html[data-skin=toon] .seat u{font:400 19px/1.1 var(--punch);letter-spacing:.5px;background:#fff;color:var(--ink);border:2.5px solid var(--ink);border-radius:16px;padding:3px 12px 1px;top:-40px;box-shadow:var(--hard);animation:popin .35s cubic-bezier(.3,1.6,.5,1)}
+html[data-skin=toon] .seat u::after{content:'';position:absolute;left:50%;bottom:-10px;width:14px;height:14px;background:inherit;border-right:2.5px solid var(--ink);border-bottom:2.5px solid var(--ink);transform:translateX(-50%) rotate(45deg) skew(8deg,8deg)}
+html[data-skin=toon] .seat.pos2 u{top:auto;bottom:-38px}
+html[data-skin=toon] .seat.pos2 u::after{bottom:auto;top:-10px;transform:translateX(-50%) rotate(225deg) skew(8deg,8deg)}
+html[data-skin=toon] .seat u.ct{background:var(--sun)}
+html[data-skin=toon] .seat u b{color:inherit}
+@keyframes popin{from{transform:translateX(-50%) scale(.2) rotate(-12deg)}}
+html[data-skin=toon] .an{background:var(--pink);color:#fff;border:2px solid var(--ink);font-weight:700}
+html[data-skin=toon] .seat .fan i{box-shadow:inset 0 0 0 1px #fff,0 0 0 1.5px var(--ink)}
+html[data-skin=toon] .pile{font-weight:700;color:#fff;text-shadow:1px 1px 0 var(--ink)}
+html[data-skin=toon] .pile .c{border-width:2px}
+html[data-skin=toon] #deck em{font:400 15px var(--punch);color:var(--sun);text-shadow:1.5px 1.5px 0 var(--ink)}
+
+/* ---- cartes : contour encré, ombre franche ---- */
+html[data-skin=toon] .c{background:#fff;font-family:var(--toonfont);border:calc(var(--cw)*.045) solid var(--ink);border-radius:calc(var(--cw)*.16);box-shadow:calc(var(--cw)*.05) calc(var(--cw)*.05) 0 var(--ink)}
+html[data-skin=toon] .c b{font-weight:700;top:.15em;left:.22em}
+html[data-skin=toon] .c i{font-size:2.05em;text-shadow:calc(var(--cw)*.02) calc(var(--cw)*.02) 0 #14101f33}
+html[data-skin=toon] .c[data-r=J],html[data-skin=toon] .c[data-r=Q],html[data-skin=toon] .c[data-r=K]{background:linear-gradient(160deg,#fff 0 55%,#fff3b8)}
+html[data-skin=toon] .c[data-r=J] b::after,html[data-skin=toon] .c[data-r=Q] b::after,html[data-skin=toon] .c[data-r=K] b::after{content:'★';display:block;font-size:.6em;color:#ff7a00;margin-top:.15em}
+html[data-skin=toon] .c[data-r=A] i{font-size:2.6em}
+html[data-skin=toon] .c[style*="#b3342f"]{color:#e8202a!important}
+html[data-skin=toon] .c.back{background:var(--back);border:calc(var(--cw)*.045) solid var(--ink);box-shadow:inset 0 0 0 calc(var(--cw)*.06) #fff,calc(var(--cw)*.05) calc(var(--cw)*.05) 0 var(--ink)}
+html[data-skin=toon] #hand .c.sel,html[data-skin=toon] .c.sel{box-shadow:0 0 0 3px var(--sun),5px 5px 0 var(--ink);transform:translateY(-16px) rotate(-2deg) scale(1.08)}
+html[data-skin=toon] .c.dim{filter:saturate(.3) brightness(.75)}
+html[data-skin=toon] #zoom .c{box-shadow:8px 8px 0 var(--ink),0 0 0 6px var(--sun)}
+
+/* ---- panneau d'actions et boutons ---- */
+html[data-skin=toon] .bar button,html[data-skin=toon] .chip{font-family:var(--toonfont);font-weight:700;background:#fff;color:var(--ink);border:2.5px solid var(--ink);border-radius:14px;box-shadow:var(--hard);padding:7px 12px;margin:2px 0 5px;transition:transform .08s,box-shadow .08s}
+html[data-skin=toon] .bar button.d,html[data-skin=toon] .chip.on{background:var(--sun);box-shadow:var(--hard)}
+html[data-skin=toon] .bar{padding:2px 2px 4px}
+html[data-skin=toon] #panel .row label,html[data-skin=toon] .lbm .row label{color:#e9ddff;font-weight:700}
+html[data-skin=toon] .vb:disabled{filter:grayscale(1);opacity:.45}
+html[data-skin=toon] .vb{padding:8px 12px;font:400 21px/1 var(--punch);letter-spacing:.5px;background:#fff;color:var(--ink);border:2.5px solid var(--ink);border-radius:14px;box-shadow:var(--hard);margin:2px 0 5px}
+html[data-skin=toon] .vb.on{background:var(--sun);box-shadow:0 0 0 3px var(--pink),var(--hard)}
+html[data-skin=toon] .sb{height:48px;border:2.5px solid var(--ink);border-radius:16px;background:#fff;box-shadow:var(--hard);margin:2px 0 5px}
+html[data-skin=toon] .sb.r{color:#e8202a}html[data-skin=toon] .sb.on{background:var(--sun);box-shadow:0 0 0 3px var(--pink),var(--hard);animation:bob .9s ease-in-out infinite}
+html[data-skin=toon] #panel select{border:2.5px solid var(--ink);background:#fff;color:var(--ink);box-shadow:2px 2px 0 var(--ink)}
+html[data-skin=toon] #hand p{color:#e9ddff;font-weight:700}
+
+/* ---- feuilles, tableaux, messages ---- */
+html[data-skin=toon] #sh{background:#14101fb0}
+html[data-skin=toon] #shc{border:3px solid var(--ink);border-bottom:0;border-radius:26px 26px 0 0;box-shadow:0 -5px 0 var(--sun);background:#fff;color:var(--ink)}
+html[data-skin=toon] td,html[data-skin=toon] th{border-bottom:2px solid #14101f22}html[data-skin=toon] th{font:400 18px var(--punch);letter-spacing:.5px}
+html[data-skin=toon] .big{font:400 40px var(--punch);color:var(--violet);letter-spacing:1px;text-shadow:2px 2px 0 var(--sun)}
+html[data-skin=toon] .toast{font:400 18px/1.15 var(--punch);letter-spacing:.6px;background:var(--sun);color:var(--ink);border:3px solid var(--ink);border-radius:14px;box-shadow:var(--hard2);padding:8px 16px 6px;width:max-content;max-width:min(86vw,420px);box-sizing:border-box;transform:translateX(-50%) rotate(-2deg);animation:popt .3s cubic-bezier(.3,1.6,.5,1);text-align:center;max-width:86vw}
+@keyframes popt{from{transform:translateX(-50%) scale(.3) rotate(-10deg)}}
+html[data-skin=toon] #cover{background:repeating-conic-gradient(from 0deg at 50% 45%,#7c3aed 0 7deg,#4c1d95 7deg 14deg)}
+html[data-skin=toon] #cover h2{display:block;font-size:38px;color:var(--sun);background:none;border:0;box-shadow:none;-webkit-text-stroke:1.5px var(--ink);text-shadow:4px 4px 0 var(--ink)}
+html[data-skin=toon] #stage,html[data-skin=toon] #lstage{background:repeating-conic-gradient(from 0deg at 40% 48%,#ffffff12 0 5deg,transparent 5deg 12deg),radial-gradient(circle at 40% 48%,#8b5cf6,#2a0b63)}
+html[data-skin=toon] #stage .sl,html[data-skin=toon] #lstage .sl{box-shadow:inset 0 0 0 5px #fff,0 0 0 3px var(--ink)}
+html[data-skin=toon] #stage p,html[data-skin=toon] #lstage p{font:400 22px var(--punch);letter-spacing:.8px;color:var(--sun);text-shadow:2px 2px 0 var(--ink)}
+html[data-skin=toon] .shake{animation:shake .45s}
+@keyframes shake{20%{transform:translate(-6px,2px) rotate(-.6deg)}40%{transform:translate(5px,-3px) rotate(.5deg)}60%{transform:translate(-4px,1px)}80%{transform:translate(3px,-1px)}}
+
+/* explosion BD (« BELOTE ! », « COINCHE ! »…) */
+.burst{position:fixed;left:50%;top:38%;z-index:120;width:300px;height:220px;margin:-110px 0 0 -150px;display:grid;place-items:center;pointer-events:none;animation:boom 1.5s cubic-bezier(.2,1.4,.4,1) forwards}
+.burst svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.burst b{position:relative;font:400 46px/1 var(--punch,Impact);letter-spacing:1.5px;color:#fff;-webkit-text-stroke:2px #14101f;text-shadow:4px 4px 0 #14101f;transform:rotate(-6deg);text-align:center;max-width:240px}
+@keyframes boom{0%{transform:scale(.1) rotate(-25deg);opacity:0}18%{transform:scale(1.12) rotate(3deg);opacity:1}30%{transform:scale(1) rotate(0)}82%{transform:scale(1);opacity:1}100%{transform:scale(1.25);opacity:0}}
+
+/* ---- mode libre ---- */
+html[data-skin=toon] .lvt button{font-weight:700;background:#fff;color:var(--ink);border:2.5px solid var(--ink);box-shadow:2px 2px 0 var(--ink)}
+html[data-skin=toon] .lvt .on{background:var(--sun);border-color:var(--ink)}
+html[data-skin=toon] .lseg{background:#ffffff14;border-color:#ffffff55;box-shadow:none}html[data-skin=toon] .lseg button{color:#fff}html[data-skin=toon] .lseg button.on{color:var(--ink)}
+html[data-skin=toon] .pa{background:#2a0b63;border:2.5px solid var(--ink);border-radius:16px;box-shadow:var(--hard)}
+html[data-skin=toon] .pn{align-items:center}html[data-skin=toon] .pn b{font:400 17px var(--punch);letter-spacing:.5px;color:var(--sun)}
+html[data-skin=toon] .pn svg{width:26px;height:26px;border-radius:50%;border:2px solid var(--ink);background:#fff;flex:none}
+html[data-skin=toon] .zn{border:2.5px dashed #ffffff66;border-radius:14px;background:#ffffff0d}
+html[data-skin=toon] .zn>b{color:#e9ddff;font-weight:700}
+html[data-skin=toon] #lpanel select,html[data-skin=toon] .lbm select{border:2.5px solid var(--ink);background:#fff;color:var(--ink)}
+html[data-skin=toon] .seatav{flex:none;display:inline-block;width:34px;height:34px;vertical-align:middle;margin-right:6px;border-radius:50%;border:2.5px solid var(--ink);background:#fff;box-shadow:2px 2px 0 var(--ink);overflow:hidden}
+html[data-skin=toon] .seatav svg{width:100%;height:100%;display:block}
+html:not([data-skin=toon]) .seatav{display:none}
+@media(prefers-reduced-motion:reduce){html[data-skin=toon] .seat.tn>span,html[data-skin=toon] .seat.tn>span::before,html[data-skin=toon] .sb.on{animation:none}}
 </style></head><body>
-<header><b id=ttl>Coinche</b><button id=sc onclick="scClick()"></button><span id=ct hidden onclick="BU.bigCon()"></span></header>
+<header><b id=ttl>Jeu 2 Cartes</b><button id=sc onclick="scClick()"></button><span id=ct hidden onclick="BU.bigCon()"></span></header>
 <main>
 <section id=admin></section>
 <section id=player hidden>
@@ -134,7 +294,7 @@ const SU=['♠','♥','♦','♣'];
 const BACKS=["repeating-linear-gradient(45deg,#7a1f2b 0 4px,#5e1520 4px 8px)","radial-gradient(circle,#2a4d8f 20%,#1c356a 21%) 0 0/10px 10px","repeating-linear-gradient(0deg,#1d1d1d 0 3px,#c9a24b 3px 4px)","conic-gradient(#0f6b5c 25%,#0b4a40 0 50%,#0f6b5c 0 75%,#0b4a40 0) 0 0/14px 14px"];
 function bike(c){const v="<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 144'><defs><pattern id='p' width='10' height='10' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'><path d='M0 0H10M0 0V10' stroke='#fff' stroke-opacity='.4' stroke-width='.8' fill='none'/><circle cx='5' cy='5' r='1.3' fill='#fff' fill-opacity='.6'/></pattern></defs><rect width='100' height='144' fill='"+c+"'/><rect x='7' y='7' width='86' height='130' rx='4' fill='url(#p)' stroke='#fff' stroke-width='1.6'/><ellipse cx='50' cy='72' rx='30' ry='38' fill='"+c+"' stroke='#fff' stroke-width='2'/><circle cx='50' cy='72' r='21' fill='none' stroke='#fff' stroke-width='1.6'/><g stroke='#fff' stroke-width='1'><path d='M50 51V93M29 72H71M35 57L65 87M65 57L35 87'/></g><circle cx='50' cy='72' r='4' fill='#fff'/></svg>";return "url('data:image/svg+xml,"+encodeURIComponent(v).replace(/'/g,'%27')+"') center/100% 100%"}
 BACKS.push(bike('#b3202f'),bike('#1d4f9c'));
-const cardH=(c,x='',st='')=>`<div class="c ${x}" style="color:${c.s==='♥'||c.s==='♦'?'#b3342f':'#1b1b1b'};${st}" data-id="${c.id}"><b>${c.r}<br>${c.s}</b><i>${c.s}</i></div>`;
+const cardH=(c,x='',st='')=>`<div class="c ${x}" style="color:${c.s==='♥'||c.s==='♦'?'#b3342f':'#1b1b1b'};${st}" data-id="${c.id}" data-r="${c.r}"><b>${c.r}<br>${c.s}</b><i>${c.s}</i></div>`;
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2200)}
 let AC;function snap(){try{AC=AC||new AudioContext();const n=AC.sampleRate*.04|0,b=AC.createBuffer(1,n,AC.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n)**3;const s=AC.createBufferSource(),g=AC.createGain();g.gain.value=.25;s.buffer=b;s.connect(g).connect(AC.destination);s.start()}catch(e){}navigator.vibrate&&navigator.vibrate(6)}
 const ctr=el=>{const r=el.getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2}};
@@ -166,6 +326,38 @@ function bkOk(){CFG.custom=$('#bkc').toDataURL('image/jpeg',.85);setBack();close
 function sheet(h){$('#shc').innerHTML=h;$('#sh').classList.add('on')}function closeSh(){$('#sh').classList.remove('on')}
 
 
+
+/* Thème « Toon » : choix du look, personnages originaux en SVG, explosions BD, dos de cartes du thème */
+const SKIN=()=>document.documentElement.dataset.skin||'toon';
+(function(){let s='toon';try{s=localStorage.getItem('skin')||'toon'}catch(e){}document.documentElement.dataset.skin=s})();
+function setSkin(s){document.documentElement.dataset.skin=s;try{localStorage.setItem('skin',s)}catch(e){}}
+/* dos de cartes du thème : rayons, trame de points, éclairs */
+const TOON_BACK=BACKS.length;
+BACKS.push(
+ "repeating-conic-gradient(from 0deg at 50% 50%,#ffd60a 0 10deg,#ff7a00 10deg 20deg)",
+ "radial-gradient(circle,#8fd3ff 0 28%,transparent 31%) 0 0/9px 9px,linear-gradient(140deg,#2fa8ff,#5b21d9)",
+ "repeating-linear-gradient(-55deg,#ff3d7f 0 7px,#ff7ab0 7px 10px,#ff3d7f 10px 17px,#14101f 17px 19px)");
+/* personnages : 4 créatures originales, une par siège ; les IA ont une antenne */
+const AVCOL=[['#ff7a00','#c2410c'],['#2fa8ff','#1d4ed8'],['#ff3d7f','#be185d'],['#3ddc84','#15803d']];
+function avatar(i,ai){const k=((i%4)+4)%4,[c,d]=AVCOL[k],K='#14101f',st=`stroke="${K}" stroke-width="3" stroke-linejoin="round"`;
+ const top=[`<path d="M17 27 L19 9 L27 20 L32 4 L37 20 L45 9 L47 27Z" fill="#7b2ff7" ${st}/>`,
+  `<circle cx="15" cy="22" r="8" fill="${c}" ${st}/><circle cx="49" cy="22" r="8" fill="${c}" ${st}/><circle cx="15" cy="22" r="3.5" fill="${d}"/><circle cx="49" cy="22" r="3.5" fill="${d}"/>`,
+  `<path d="M30 17 C24 4 40 2 38 12 C37 17 31 15 33 11" fill="none" ${st}/>`,
+  `<path d="M14 30 L13 9 L28 19Z" fill="${c}" ${st}/><path d="M50 30 L51 9 L36 19Z" fill="${c}" ${st}/><path d="M17 24 L17 14 L24 19Z" fill="#ffb3cf"/><path d="M47 24 L47 14 L40 19Z" fill="#ffb3cf"/>`][k];
+ const mouth=[`<path d="M25 45 Q32 53 39 45 Z" fill="#7a1022" ${st} stroke-width="2.5"/>`,`<path d="M26 46 Q32 51 38 46" fill="none" ${st} stroke-width="2.5" stroke-linecap="round"/>`,
+  `<path d="M26 45 Q32 52 38 45" fill="none" ${st} stroke-width="2.5" stroke-linecap="round"/><path d="M33 48 l2 4 l2 -3" fill="#fff" stroke="${K}" stroke-width="1.5"/>`,`<path d="M28 46 Q32 50 36 46 Q32 48 28 46Z" fill="#7a1022" ${st} stroke-width="2.5"/>`][k];
+ const ant=ai?`<line x1="32" y1="17" x2="32" y2="5" stroke="${K}" stroke-width="3"/><circle cx="32" cy="5" r="4.5" fill="#ffd60a" ${st} stroke-width="2.5"/>`:'';
+ return`<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" fill="${d}" opacity=".25"/>${top}${ant}<circle cx="32" cy="37" r="20" fill="${c}" ${st}/><ellipse cx="25" cy="29" rx="7" ry="4" fill="#fff" opacity=".35"/>
+ <ellipse cx="25" cy="36" rx="5.5" ry="6.5" fill="#fff" ${st} stroke-width="2.5"/><ellipse cx="39" cy="36" rx="5.5" ry="6.5" fill="#fff" ${st} stroke-width="2.5"/>
+ <circle cx="26.5" cy="37" r="3" fill="${K}"/><circle cx="40.5" cy="37" r="3" fill="${K}"/><circle cx="27.5" cy="35.6" r="1.1" fill="#fff"/><circle cx="41.5" cy="35.6" r="1.1" fill="#fff"/>
+ <circle cx="19" cy="44" r="3" fill="#ff6b9a" opacity=".55"/><circle cx="45" cy="44" r="3" fill="#ff6b9a" opacity=".55"/>${mouth}</svg>`}
+/* explosion BD au centre de l'écran (thème classique : simple message) */
+function burst(t,col){if(SKIN()!=='toon')return toast(t);const c={sun:['#ffd60a','#ff7a00'],pink:['#ff3d7f','#7b2ff7'],blue:['#2fa8ff','#5b21d9'],green:['#3ddc84','#0e7a4a']}[col||'sun'],n=14,pts=[];
+ for(let i=0;i<n*2;i++){const a=i/(n*2)*Math.PI*2-Math.PI/2,r=i%2?62+(i*37%9):100;pts.push((150+Math.cos(a)*r*1.35).toFixed(1)+','+(110+Math.sin(a)*r).toFixed(1))}
+ const e=document.createElement('div');e.className='burst';e.innerHTML=`<svg viewBox="0 0 300 220"><polygon points="${pts.join(' ')}" fill="${c[1]}" stroke="#14101f" stroke-width="5" stroke-linejoin="round" transform="translate(6 6)"/><polygon points="${pts.join(' ')}" fill="${c[0]}" stroke="#14101f" stroke-width="5" stroke-linejoin="round"/></svg><b>${t}</b>`;
+ document.body.appendChild(e);setTimeout(()=>e.remove(),1550);try{navigator.vibrate&&navigator.vibrate([20,40,30])}catch(x){}}
+function shake(sel){const el=document.querySelector(sel||'#felt');if(!el||SKIN()!=='toon')return;el.classList.remove('shake');void el.offsetWidth;el.classList.add('shake')}
+const skinHTML=()=>`<div class=skins><button class="${SKIN()==='toon'?'on':''}" onclick="APP.skin('toon')"><div class="pv toonpv"></div>Cartoon</button><button class="${SKIN()==='classic'?'on':''}" onclick="APP.skin('classic')"><div class="pv classpv"></div>Classique</button></div>`;
 
 /* Règles de la belote et de la belote coinchée : fonctions pures sur un état JSON.
    Utilisé tel quel par le serveur (Node) et par la page (mode local). Aucune dépendance. */
@@ -393,7 +585,7 @@ function mount(t){T=t;V=null;seen=0;hord=[];sel=null;shown=-1;fatal=null;$('#pla
 function render(v){const first=!V||V.salon.code!==v.salon.code;V=v;if(v.phase==='lobby'){lobby();return}
  if(first||v.seq<seen){seen=v.seq;shown=v.phase==='end'||v.phase==='over'?v.round:-1}
  else if(v.events.some(e=>e.n>seen)){const ev=v.events.filter(e=>e.n>seen);if(ev.length>14)seen=v.seq;else handle(ev)}
- syncHand();paint();if((v.phase==='end'||v.phase==='over')&&shown!==v.round){shown=v.round;queue=queue.then(()=>sleep(900)).then(()=>{if(V.phase==='end'||V.phase==='over')endSheet()})}}
+ syncHand();paint();if((v.phase==='end'||v.phase==='over')&&shown!==v.round){shown=v.round;queue=queue.then(()=>sleep(700)).then(()=>{const r=V.res;if(r&&SKIN()==='toon'){const cap=r.pts.some(x=>x>=250);burst(V.phase==='over'?(V.scores[V.me&1]>=V.scores[1-(V.me&1)]?'VICTOIRE !':'DÉFAITE…'):cap?'CAPOT !':r.made?'RÉUSSI !':'CHUTÉ !',r.made===((r.tk)===(V.me&1))?'green':'pink');if(cap||V.phase==='over')shake();return sleep(1300)}}).then(()=>{if(V.phase==='end'||V.phase==='over')endSheet()})}}
 function syncHand(){const h=V.hand;hord=hord.filter(c=>h.includes(c));const fresh=h.filter(c=>!hord.includes(c));if(fresh.length){hord.push(...fresh);if(fresh.length>=5||V.tn===0&&V.phase==='play'&&!ann.sorted){doSort(true);if(V.phase==='play')ann.sorted=1}}
  if(V.phase!=='play')ann.sorted=0;if(sel!=null&&!h.includes(sel))sel=null}
 function lobby(){$('#ttl').textContent=base()+' – salon '+V.salon.code;$('#sc').textContent='';$('#ct').hidden=true;$('#vseg').innerHTML='';$('#fseg').innerHTML='';$('#seats').innerHTML='';$('#deck').innerHTML='';$('#board').innerHTML='';$('#piles').innerHTML='';$('#hand').innerHTML='';
@@ -405,7 +597,7 @@ function paint(){const v=V,me=v.me,L=v.legal;if(fatal)return;
  $('#fseg').innerHTML=[['all','Tout'],['board','Plateau'],['hand','Ma main']].map(([k,l])=>`<button class="${focus===k?'on':''}" onclick="BU.setF('${k}')">${l}</button>`).join('');
  const lastBid={};for(const x of v.bid.log)lastBid[x.p]=x;
  $('#seats').innerHTML=[0,1,2,3].map(p=>{const r=rel(p),s=v.salon.seats[p],tk=v.phase==='bid'&&lastBid[p]?(lastBid[p].t==='pass'?'Passe':lastBid[p].t==='take'?'Prend '+sy(lastBid[p].s):bt(lastBid[p].v,lastBid[p].s)):(v.bid.by===p&&v.trump&&v.phase!=='bid'?'★ '+bt(v.bid.value,v.bid.suit):''),an=(v.ann.find(a=>a.p===p)||{}).labels;
-  return`<div class="seat ${v.dealer===p?'dl':''} ${v.turn===p&&!L.oral?'tn':''} ${L.dealTo&&opt.pat==='man'?'tg':''}" id="s${p}" onclick="BU.seatTap(${p})" style="left:${SPOS[r][0]}%;top:${SPOS[r][1]}%">${tk?`<u onclick="event.stopPropagation();BU.big(${p})">${tk}</u>`:''}<span>${s.name[0].toUpperCase()}<i>${v.counts[p]}</i></span><small>${nm(p)}${s.type==='human'&&!s.joined&&p!==me&&T&&T.kind==='remote'?' ⚠':''}</small>${an?`<s class=an>📣 ${an.join(', ')}</s>`:''}${r?`<div class=fan id="f${p}">${fan(v.counts[p])}</div>`:''}</div>`}).join('');
+  return`<div class="seat pos${r} ${v.dealer===p?'dl':''} ${v.turn===p&&!L.oral?'tn':''} ${L.dealTo&&opt.pat==='man'?'tg':''}" id="s${p}" onclick="BU.seatTap(${p})" style="left:${SPOS[r][0]}%;top:${SPOS[r][1]}%">${tk?`<u onclick="event.stopPropagation();BU.big(${p})">${tk}</u>`:''}<span>${SKIN()==='toon'?avatar(p,s.type==='ai'):s.name[0].toUpperCase()}<i>${v.counts[p]}</i></span><small>${nm(p)}${s.type==='human'&&!s.joined&&p!==me&&T&&T.kind==='remote'?' ⚠':''}</small>${an?`<s class=an>📣 ${an.join(', ')}</s>`:''}${r?`<div class=fan id="f${p}">${fan(v.counts[p])}</div>`:''}</div>`}).join('');
  const dk=$('#deck');dk.innerHTML=v.phase==='prep'&&v.deckN?'<div class="c back"></div>'.repeat(5)+`<em>${v.deckN} cartes</em>`:'';
  const tb=holdTrick&&v.lastTrick?v.lastTrick.cards:v.table,turned=v.phase==='bid'&&v.bid.turned!=null?[{p:-1,c:v.bid.turned}]:[];
  $('#board').innerHTML=[...turned,...tb].map(x=>{const o=x.p<0?[0,0]:BOFF[rel(x.p)];return cardH(co(x.c),'',`transform:translate(calc(-50% + ${o[0]}px),calc(-50% + ${o[1]}px)) rotate(${(x.c*37%26)-13}deg);${pend.has(x.c)?'visibility:hidden':''}`)}).join('');
@@ -465,9 +657,9 @@ async function onEvent(e){const vis=!$('#player').hidden;
   case 'trick':{if(vis){await sleep(900);const k=(e.w&1),pl=ctr($('#pl'+(k===(V.me&1)?(V.me&1):k))),els=[...$('#board').children];els.forEach(x=>{const c=ctr(x);x.style.transition='translate .7s ease-in,scale .7s ease-in,opacity .7s ease-in';x.style.translate=`${pl.x-c.x}px ${pl.y-c.y}px`;x.style.scale='.4';x.style.opacity='.25'});await sleep(760)}holdTrick=false;paint();break}
   case 'dealt1':if(vis&&$('#deck')&&$('#s'+e.to)){fly(ctr($('#deck')),ctr($('#s'+e.to)),'<div class="c back"></div>',(e.n%9)*5-20,40,30).then(snap)}break;
   case 'adjust':toast(nmp(e.p)+' a corrigé le score');break;
-  case 'belote':toast(nmp(e.p)+' : Belote !');break;
-  case 'coinche':toast(nmp(e.p)+' coinche !');break;
-  case 'redeal':toast('Personne ne prend : on redonne');break;
+  case 'belote':burst('BELOTE !','sun');break;
+  case 'coinche':burst('COINCHE !','pink');shake();break;
+  case 'redeal':burst('ON REDONNE !','blue');break;
   case 'declare':toast(`${nmp(e.p)} annonce : ${e.labels.join(', ')}`);break}}
 /* ---------- feuilles ---------- */
 function resText(h){const n=nmp(h.by);return h.variant==='classic'?`${n} ${sy(h.suit)} – ${h.made?'réussi':'dedans'}`:`${n} ${bt(h.value,h.suit)}${h.coinched?' coinché':''} – ${h.made?'réussi':'chuté'}`}
@@ -493,7 +685,7 @@ function players(){const c=T.config();if(!c)return;sheet(`<h2 style="margin-top:
 const seat=async(i,k,v)=>{await T.admin({op:'seat',i,[k]:v});players()};
 const cover=(name,cb)=>{let c=document.getElementById('cover');if(!c){c=document.createElement('div');c.id='cover';document.body.appendChild(c)}c.innerHTML=`<h2>Passez l’appareil à ${name}</h2><button class=cta onclick="BU.uncover()">Je suis ${name}</button>`;c.hidden=false;BU._cb=cb};
 const uncover=()=>{const c=document.getElementById('cover');if(c)c.remove();const f=BU._cb;BU._cb=null;f&&f()};
-return{mount,render,tap,act,undo,recount,adjSheet,rcStep(d){RC.i+=d;rc()},adj(k,d){MR[k]=Math.max(0,MR[k]+d);adjSheet(0)},async adjOk(){const r=await T.act({t:'adjust',rd:MR});closeSh();if(r&&r.err)toast(r.err);else toast('Score corrigé')},
+return{repaint(){if(V&&V.phase!=='lobby')paint()},mount,render,tap,act,undo,recount,adjSheet,rcStep(d){RC.i+=d;rc()},adj(k,d){MR[k]=Math.max(0,MR[k]+d);adjSheet(0)},async adjOk(){const r=await T.act({t:'adjust',rd:MR});closeSh();if(r&&r.err)toast(r.err);else toast('Score corrigé')},
  oral(){const ov=$('#ov'),oc=$('#oc');act({t:'oral',by:+$('#op').value,v:ov?+ov.value:0,s:$('#os').value,coinched:!!(oc&&oc.checked)})},
  seatTap(p){if(V&&V.legal.dealTo&&opt.pat==='man')act({t:'dealTo',to:p})},sort:()=>doSort(false),unsort(){if(!prevOrd)return;const o=prevOrd;prevOrd=null;flip(()=>{hord.sort((a,b)=>o.indexOf(a)-o.indexOf(b));handR()});panelR()},
  o(k,v,q){opt[k]=v;if(!q)paint()},opt,pats:()=>V.legal.patterns,pb(k,v){pb[k]=v;panelR()},pbv:()=>pb,setF(k){focus=k;paint()},unsel(){sel=null;$('#zoom').className='';handR();panelR()},
@@ -553,7 +745,7 @@ function R(){const g=G,n=g.n,v=g.view==='D'?-1:g.view,me=v<0?g.dealer:v,hasH=has
  const fs=`<div class="seg lseg">${[['all','Tout'],['board','Table'],['mine','Mes cartes']].map(([k,l])=>`<button class="${g.focus===k?'on':''}" onclick="LB.setF('${k}')">${l}</button>`).join('')}</div>`;
  $('#lbapp').innerHTML=`<div class=lbm><div class=lvt>${['D',...g.names.map((_,i)=>i)].map(k=>`<button class="${g.view===k?'on':''}" onclick='LB.view(${JSON.stringify(k)})'>${k==='D'?'🂠 Donneur':g.names[k]}</button>`).join('')}<button onclick="LB.menu()">⋯</button></div>${fs}
  <div class=twrap><div id=lstage></div><div class=tbl id=lbtbl>
- <div class=strip>${owners.map(p=>`<div class=pa data-p="${p}"><div class=pn onclick="LB.player(${p})"><b>${g.names[p]}</b>${g.dealer===p?'<span class=dl>donneur</span>':''}${hasH?`<small>main ${hz(p).cards.length}</small>`:''}</div><div class=pz>${zOf(p).map(z=>zbox(z,v)).join('')}${ex(p).length?`<div class=zn style="--cw:24px"><b>Visibles</b><div class=zb>${ex(p).map(c=>`<span>${cardH(c,'')}</span>`).join('')}</div></div>`:''}</div></div>`).join('')}</div>
+ <div class=strip>${owners.map(p=>`<div class=pa data-p="${p}"><div class=pn onclick="LB.player(${p})">${SKIN()==='toon'?avatar(p,false):''}<b>${g.names[p]}</b>${g.dealer===p?'<span class=dl>donneur</span>':''}${hasH?`<small>main ${hz(p).cards.length}</small>`:''}</div><div class=pz>${zOf(p).map(z=>zbox(z,v)).join('')}${ex(p).length?`<div class=zn style="--cw:24px"><b>Visibles</b><div class=zb>${ex(p).map(c=>`<span>${cardH(c,'')}</span>`).join('')}</div></div>`:''}</div></div>`).join('')}</div>
  <div class=ctr><div class=piles>${g.zs.filter(z=>z.def.builtin&&(v<0||z.def.id!=='st'||z.cards.length)).map(z=>zbox(z,v,mC)).join('')}</div><div class=zs>${g.zs.filter(z=>z.owner<0&&!z.def.builtin).map(z=>zbox(z,v,mC)).join('')}</div></div>
  ${v>=0?`<div class=pz>${zOf(v).map(z=>zbox(z,v,mM)).join('')}</div>`:''}</div></div>
  <div id=lpanel>${v<0?dpanel():bar(g.names[(v+1)%n])}</div>${v>=0&&hasH?`<div class=hd id=lhnd>${handHTML(hz(v).cards,g.focus==='mine'?66:54)}</div>`:''}</div>
@@ -631,10 +823,11 @@ return{start,R,valid,defaults,adminHTML,adm,presets:PRESETS,view,tg,sort,zone,pl
 const MODES=[['libre','Libre',1],['belote','Belote',1],['coinche','Belote coinchée',1],['president','Président',0],['poker','Poker Texas Hold’em',0],['bataille','Bataille',0],['crapette','Crapette (jeu libre préparé)',1]];
 const LVN=['Débutant','Moyen','Bon','Fort','Expert'],RSK=['Très prudent','Prudent','Équilibré','Audacieux','Téméraire'];
 const SEATSETS={solo:['human','ai','ai','ai'],trois:['human','human','human','ai'],quatre:['human','human','human','human'],duo:['human','ai','human','ai']};
-let CFG={mode:'coinche',expert:false,where:'local',back:0,custom:null,lb:LB.defaults(),
+let CFG={mode:'coinche',expert:false,where:'local',back:SKIN()==='toon'?TOON_BACK:0,custom:null,lb:LB.defaults(),
  bel:Object.assign({},BEL.DEF,{variant:'coinche',target:1000,dealPattern:[3,2,3]}),
  seats:[{name:'Moi',type:'human',skill:4,risk:3},{name:'Léa',type:'ai',skill:4,risk:3},{name:'Tom',type:'ai',skill:4,risk:3},{name:'Inès',type:'ai',skill:4,risk:3}]};
 const APP={server:false,T:null,active:null,
+ skin(s){setSkin(s);if(s==='toon'&&CFG.back<TOON_BACK&&!CFG.custom)CFG.back=TOON_BACK;if(s==='classic'&&CFG.back>=TOON_BACK&&!CFG.custom)CFG.back=0;setBack();adminR();BU.repaint();if(APP.active==='libre')LB.R()},
  onConfig(){const b=$('#salonbox');if(b)b.innerHTML=salonHTML();else if(APP.T&&APP.T.kind==='remote'&&APP.T.config()&&APP.T.config().admin)adminR()},
  leave(){if(APP.T)APP.T.stop();APP.T=null;APP.active=null;if(location.hash)history.replaceState(null,'',location.pathname);tab('A');adminR()}};
 const setBack=()=>document.documentElement.style.setProperty('--back',CFG.custom?`url(${CFG.custom}) center/cover`:BACKS[CFG.back]);
@@ -657,10 +850,10 @@ function beloteAdmin(){const o=CFG.bel,cl=o.variant==='classic',e=CFG.expert,sel
 function backsHTML(){return`<div class=f><span>Dos des cartes</span><div class=bk>${BACKS.map((b,i)=>`<button class="c back ${!CFG.custom&&CFG.back===i?'on':''}" style="background:${b}" onclick="CFG.back=${i};CFG.custom=null;setBack();adminR()"></button>`).join('')}${CFG.custom?`<button class="c back on" style="background:url(${CFG.custom}) center/cover" onclick="bkSheet()"></button>`:''}<label class=up>📷<br>Photo<input type=file accept="image/*" hidden onchange="bkOpen(this)"></label></div></div>`}
 /* sièges : humain ou IA, niveau et prise de risque des IA */
 function seatsHTML(){return`<h2>Joueurs</h2><div class=row>${[['solo','Moi + 3 IA'],['trois','3 humains + 1 IA'],['duo','2 humains + 2 IA'],['quatre','4 humains']].map(([k,l])=>`<button class=lb onclick="seatSet('${k}')">${l}</button>`).join('')}</div>
- ${CFG.seats.map((s,i)=>`<div class=zrow><div class=f style="border:0;padding:0"><input type=text value="${s.name.replace(/"/g,'&quot;')}" onchange="seatVal(${i},'name',this.value)" style="max-width:55%"><select onchange="seatVal(${i},'type',this.value)"><option value=human ${s.type==='human'?'selected':''}>Humain</option><option value=ai ${s.type==='ai'?'selected':''}>IA</option></select></div>
+ ${CFG.seats.map((s,i)=>`<div class=zrow><div class=f style="border:0;padding:0"><span class=seatav>${avatar(i,s.type==='ai')}</span><input type=text value="${s.name.replace(/"/g,'&quot;')}" onchange="seatVal(${i},'name',this.value)" style="max-width:55%"><select onchange="seatVal(${i},'type',this.value)"><option value=human ${s.type==='human'?'selected':''}>Humain</option><option value=ai ${s.type==='ai'?'selected':''}>IA</option></select></div>
   ${s.type==='ai'?`<div class=g><div><label>Force</label><select onchange="seatVal(${i},'skill',+this.value)">${LVN.map((l,j)=>`<option value=${j+1} ${s.skill===j+1?'selected':''}>${l}</option>`).join('')}</select></div><div><label>Prise de risque</label><select onchange="seatVal(${i},'risk',+this.value)">${RSK.map((l,j)=>`<option value=${j+1} ${s.risk===j+1?'selected':''}>${l}</option>`).join('')}</select></div></div>`:''}</div>`).join('')}`}
 function seatSet(k){CFG.seats.forEach((s,i)=>s.type=SEATSETS[k][i]);adminR()}
-function seatVal(i,k,v){CFG.seats[i][k]=v;if(k==='type')adminR()}
+function seatVal(i,k,v){CFG.seats[i][k]=v;if(k==='type'||k==='name')adminR()}
 const whereHTML=()=>`<h2>Où jouer</h2><div class=seg><button class="${CFG.where==='local'?'on':''}" onclick="CFG.where='local';adminR()">Cet appareil</button><button class="${CFG.where==='online'?'on':''}" ${APP.server?'':'disabled'} onclick="CFG.where='online';adminR()">En ligne (salon)</button></div><p class=m>${CFG.where==='local'?'Les joueurs humains se passent l’appareil.':'Chaque joueur reçoit un lien personnel et joue sur son téléphone.'}${APP.server?'':' Le mode en ligne demande le serveur : lancez « node server/index.js » (voir README) et ouvrez la page depuis son adresse.'}</p>`;
 /* salon en ligne */
 const link=i=>{const c=APP.T.config();return location.origin+location.pathname+'#s~'+c.code+'~'+(i<0?c.adminToken:c.seats[i].token)};
@@ -679,7 +872,7 @@ function startLocal(opts){if(APP.T)APP.T.stop();const T=LocalT(opts,CFG.seats.ma
 function newGame(){if(isLib()){APP.active='libre';LB.start(CFG.lb);return tab('P')}
  if(!CFG.seats.some(s=>s.type==='human')){toast('Il faut au moins un joueur humain.');return}
  const opts=Object.assign({},CFG.bel);if(CFG.where==='online')createSalon(opts);else startLocal(opts)}
-function adminR(){const T=APP.T,remote=T&&T.kind==='remote';let h=`<h2 style="margin-top:4px">Salon de cartes</h2>`;
+function adminR(){const T=APP.T,remote=T&&T.kind==='remote';let h=`<h2 style="margin-top:4px">Nouvelle partie</h2>${skinHTML()}`;
  if(remote&&!(T.config()&&T.config().admin)){h+=`<p class=m>Vous êtes connecté au salon ${T.code}.</p><button class=cta onclick="tab('P')">Ouvrir ma table</button><button class="cta alt" onclick="APP.leave()">Quitter le salon</button>`;$('#admin').innerHTML=h;return}
  h+=msel();
  if(isLib())h+=LB.adminHTML();else if(isBel())h+=beloteAdmin()+backsHTML()+seatsHTML()+whereHTML();else h+='<p class=m>Ce mode arrive bientôt.</p>';

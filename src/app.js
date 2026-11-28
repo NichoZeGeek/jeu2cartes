@@ -2,10 +2,11 @@
 const MODES=[['libre','Libre',1],['belote','Belote',1],['coinche','Belote coinchée',1],['president','Président',0],['poker','Poker Texas Hold’em',0],['bataille','Bataille',0],['crapette','Crapette (jeu libre préparé)',1]];
 const LVN=['Débutant','Moyen','Bon','Fort','Expert'],RSK=['Très prudent','Prudent','Équilibré','Audacieux','Téméraire'];
 const SEATSETS={solo:['human','ai','ai','ai'],trois:['human','human','human','ai'],quatre:['human','human','human','human'],duo:['human','ai','human','ai']};
-let CFG={mode:'coinche',expert:false,where:'local',back:0,custom:null,lb:LB.defaults(),
+let CFG={mode:'coinche',expert:false,where:'local',back:SKIN()==='toon'?TOON_BACK:0,custom:null,lb:LB.defaults(),
  bel:Object.assign({},BEL.DEF,{variant:'coinche',target:1000,dealPattern:[3,2,3]}),
  seats:[{name:'Moi',type:'human',skill:4,risk:3},{name:'Léa',type:'ai',skill:4,risk:3},{name:'Tom',type:'ai',skill:4,risk:3},{name:'Inès',type:'ai',skill:4,risk:3}]};
 const APP={server:false,T:null,active:null,
+ skin(s){setSkin(s);if(s==='toon'&&CFG.back<TOON_BACK&&!CFG.custom)CFG.back=TOON_BACK;if(s==='classic'&&CFG.back>=TOON_BACK&&!CFG.custom)CFG.back=0;setBack();adminR();BU.repaint();if(APP.active==='libre')LB.R()},
  onConfig(){const b=$('#salonbox');if(b)b.innerHTML=salonHTML();else if(APP.T&&APP.T.kind==='remote'&&APP.T.config()&&APP.T.config().admin)adminR()},
  leave(){if(APP.T)APP.T.stop();APP.T=null;APP.active=null;if(location.hash)history.replaceState(null,'',location.pathname);tab('A');adminR()}};
 const setBack=()=>document.documentElement.style.setProperty('--back',CFG.custom?`url(${CFG.custom}) center/cover`:BACKS[CFG.back]);
@@ -28,10 +29,10 @@ function beloteAdmin(){const o=CFG.bel,cl=o.variant==='classic',e=CFG.expert,sel
 function backsHTML(){return`<div class=f><span>Dos des cartes</span><div class=bk>${BACKS.map((b,i)=>`<button class="c back ${!CFG.custom&&CFG.back===i?'on':''}" style="background:${b}" onclick="CFG.back=${i};CFG.custom=null;setBack();adminR()"></button>`).join('')}${CFG.custom?`<button class="c back on" style="background:url(${CFG.custom}) center/cover" onclick="bkSheet()"></button>`:''}<label class=up>📷<br>Photo<input type=file accept="image/*" hidden onchange="bkOpen(this)"></label></div></div>`}
 /* sièges : humain ou IA, niveau et prise de risque des IA */
 function seatsHTML(){return`<h2>Joueurs</h2><div class=row>${[['solo','Moi + 3 IA'],['trois','3 humains + 1 IA'],['duo','2 humains + 2 IA'],['quatre','4 humains']].map(([k,l])=>`<button class=lb onclick="seatSet('${k}')">${l}</button>`).join('')}</div>
- ${CFG.seats.map((s,i)=>`<div class=zrow><div class=f style="border:0;padding:0"><input type=text value="${s.name.replace(/"/g,'&quot;')}" onchange="seatVal(${i},'name',this.value)" style="max-width:55%"><select onchange="seatVal(${i},'type',this.value)"><option value=human ${s.type==='human'?'selected':''}>Humain</option><option value=ai ${s.type==='ai'?'selected':''}>IA</option></select></div>
+ ${CFG.seats.map((s,i)=>`<div class=zrow><div class=f style="border:0;padding:0"><span class=seatav>${avatar(i,s.type==='ai')}</span><input type=text value="${s.name.replace(/"/g,'&quot;')}" onchange="seatVal(${i},'name',this.value)" style="max-width:55%"><select onchange="seatVal(${i},'type',this.value)"><option value=human ${s.type==='human'?'selected':''}>Humain</option><option value=ai ${s.type==='ai'?'selected':''}>IA</option></select></div>
   ${s.type==='ai'?`<div class=g><div><label>Force</label><select onchange="seatVal(${i},'skill',+this.value)">${LVN.map((l,j)=>`<option value=${j+1} ${s.skill===j+1?'selected':''}>${l}</option>`).join('')}</select></div><div><label>Prise de risque</label><select onchange="seatVal(${i},'risk',+this.value)">${RSK.map((l,j)=>`<option value=${j+1} ${s.risk===j+1?'selected':''}>${l}</option>`).join('')}</select></div></div>`:''}</div>`).join('')}`}
 function seatSet(k){CFG.seats.forEach((s,i)=>s.type=SEATSETS[k][i]);adminR()}
-function seatVal(i,k,v){CFG.seats[i][k]=v;if(k==='type')adminR()}
+function seatVal(i,k,v){CFG.seats[i][k]=v;if(k==='type'||k==='name')adminR()}
 const whereHTML=()=>`<h2>Où jouer</h2><div class=seg><button class="${CFG.where==='local'?'on':''}" onclick="CFG.where='local';adminR()">Cet appareil</button><button class="${CFG.where==='online'?'on':''}" ${APP.server?'':'disabled'} onclick="CFG.where='online';adminR()">En ligne (salon)</button></div><p class=m>${CFG.where==='local'?'Les joueurs humains se passent l’appareil.':'Chaque joueur reçoit un lien personnel et joue sur son téléphone.'}${APP.server?'':' Le mode en ligne demande le serveur : lancez « node server/index.js » (voir README) et ouvrez la page depuis son adresse.'}</p>`;
 /* salon en ligne */
 const link=i=>{const c=APP.T.config();return location.origin+location.pathname+'#s~'+c.code+'~'+(i<0?c.adminToken:c.seats[i].token)};
@@ -50,7 +51,7 @@ function startLocal(opts){if(APP.T)APP.T.stop();const T=LocalT(opts,CFG.seats.ma
 function newGame(){if(isLib()){APP.active='libre';LB.start(CFG.lb);return tab('P')}
  if(!CFG.seats.some(s=>s.type==='human')){toast('Il faut au moins un joueur humain.');return}
  const opts=Object.assign({},CFG.bel);if(CFG.where==='online')createSalon(opts);else startLocal(opts)}
-function adminR(){const T=APP.T,remote=T&&T.kind==='remote';let h=`<h2 style="margin-top:4px">Salon de cartes</h2>`;
+function adminR(){const T=APP.T,remote=T&&T.kind==='remote';let h=`<h2 style="margin-top:4px">Nouvelle partie</h2>${skinHTML()}`;
  if(remote&&!(T.config()&&T.config().admin)){h+=`<p class=m>Vous êtes connecté au salon ${T.code}.</p><button class=cta onclick="tab('P')">Ouvrir ma table</button><button class="cta alt" onclick="APP.leave()">Quitter le salon</button>`;$('#admin').innerHTML=h;return}
  h+=msel();
  if(isLib())h+=LB.adminHTML();else if(isBel())h+=beloteAdmin()+backsHTML()+seatsHTML()+whereHTML();else h+='<p class=m>Ce mode arrive bientôt.</p>';
