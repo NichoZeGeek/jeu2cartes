@@ -1,0 +1,78 @@
+# Simply Play Cards — installation sur IONOS (HTML / JS / PHP / MySQL)
+
+Première version jouable : **belote coinchée de 1 à 4 joueurs**, chacun sur son téléphone, les places libres tenues par des IA.
+Même principe que Cuenta mi ! : pas de Node.js, une API en PHP (≥ 7.4, extensions `pdo_mysql`, `mbstring` et `openssl`, présentes par défaut chez IONOS) et des données en MySQL.
+
+## 1. Créer les deux bases MySQL (espace client IONOS › Hébergement › Bases de données)
+- **Base des parties** : parties, joueurs, états de jeu, discussions.
+- **Base des comptes** : identifiants, mots de passe (hachés) et coffres chiffrés des comptes. Séparée, comme dans Cuenta mi !.
+
+Une seule base suffit pour essayer : laissez alors `acct_db_name` vide, les tables des comptes (`sa_…`) iront dans la base des parties.
+
+## 2. Remplir `api/config.php`
+- `db_host`, `db_name`, `db_user`, `db_pass` : la base des parties. L'hôte IONOS est de la forme `dbXXXXXXXX.hosting-data.io`.
+- `acct_db_name` (et si besoin `acct_db_host`, `acct_db_user`, `acct_db_pass`) : la base des comptes. Les champs vides reprennent ceux de la base des parties.
+- `admin_key` : une phrase secrète d'au moins 12 caractères pour ouvrir le back-office `/admin`.
+- `acct_key` : facultatif. Sinon, une clé de chiffrement est créée au premier usage dans `api/acct_key.php`. **Gardez une copie de ce fichier** : sans lui, les coffres des comptes deviennent illisibles (les parties, elles, ne sont pas touchées).
+
+## 3. Envoyer les fichiers
+Envoyez **tout le contenu** du dossier (y compris les fichiers cachés `.htaccess` à la racine et dans `api/`) à la racine web d'un domaine ou sous-domaine, par SFTP.
+L'application doit être à la racine (ex. `https://cartes.mondomaine.fr/`), pas dans un sous-dossier.
+
+Activez le certificat SSL (HTTPS) : il est nécessaire pour installer l'appli sur le téléphone et pour partager le lien d'invitation.
+
+## 4. Vérifier
+1. `https://votre-domaine/api/v1/health` doit afficher `{"ok":true,…}`. Les tables (`sp_…` et `sa_…`) sont créées automatiquement au premier appel.
+2. `https://votre-domaine/` : créez une partie contre 3 IA.
+3. `https://votre-domaine/admin/` : entrez la clé `admin_key`.
+
+## Fonctionnement
+- **Parties** : chacun a sa liste de parties (en cours, archivées), comme les groupes de Cuenta mi !. Une partie se rejoint par QR code, lien ou code. Un ami prend la place d'une IA, même en cours de partie (il récupère ses cartes).
+- **Hôte** : le téléphone d'un des joueurs « mène » la partie. Il exécute les règles et les IA, puis envoie au serveur l'état complet et une vue par place : chaque joueur ne reçoit que sa main. S'il s'absente plus de 15 secondes, un autre joueur reprend automatiquement le relais. Un joueur absent depuis plus de 45 secondes peut être remplacé par une IA par n'importe quel joueur à table ; il reprendra une place en revenant.
+- **Synchronisation** : par attente longue (réglable dans /admin) pour que les coups arrivent presque instantanément. Si l'hébergement limite les connexions simultanées, mettez « Attente longue » à 0 : les téléphones interrogeront le serveur chaque seconde.
+- **Comptes (facultatifs)** : ils servent à retrouver son profil (pseudo, avatar, dos de cartes, styles) et ses parties sur un autre appareil. Mot de passe oublié : la demande apparaît dans /admin, qui prépare un lien à usage unique à envoyer par e-mail (comme dans Cuenta mi !).
+
+## Mises à jour
+Renvoyez les fichiers modifiés **sauf `api/config.php` et `api/acct_key.php`**. La base est mise à jour toute seule au premier appel.
+
+### 1.4 (13 décembre 2026)
+- Nouvelle route `POST /api/v1/import` : reçoit une partie jouée sans Internet avec l'appli Android (joueurs, scores, manche en cours, discussion). Chaque joueur reçoit un nouveau lien personnel pour continuer en ligne.
+- Accueil, liens et partage adaptés à l'appli (mode sans Internet). Rien à changer dans `api/config.php`.
+- Mise à jour : envoyer `api/index.php`, `js/` (dont le nouveau `js/offline.js`), `css/app.css` et `sw.js`, par-dessus l'existant.
+
+### 1.3 (13 décembre 2026)
+- Accueil comme Cuenta mi ! : toutes les parties sur une page, les archivées dans une section à déplier ; « … » : archiver / désarchiver, supprimer la partie (organisateur) ou la retirer de ma liste (autres joueurs).
+- Nouvel onglet « Partie en cours » : retour direct à la dernière partie ouverte.
+- Avatar personnalisé corrigé ; sélection du tapis visible pour les trois tapis.
+- Dos des cartes, tapis et tableau des scores : valeurs par défaut dans le profil, réglables pour chaque partie (onglet Joueurs).
+- Dernier pli consultable jusqu'à ce qu'un nouveau pli soit terminé.
+- Fin de manche : plis de chaque équipe étalés sur le tapis (toucher un tas = tous les plis en liste) ; résultat dans le panneau du bas ; plus de bouton « Voir le tapis ».
+- IA : noms par défaut Agathe, Francis et Manon, modifiables dans le profil.
+
+### 1.2 (13 décembre 2026)
+- QR code d'invitation en haut à droite de chaque partie (plein écran, imprimer l'affiche, enregistrer, partager).
+- Onglet Joueurs : grand QR code, copier le code, lien d'invitation et lien de connexion (copier, partager, QR code), dos des cartes de la partie.
+- Le dos des cartes est celui choisi par l'organisateur, vu par tous les joueurs.
+- Annonces et scores plus lisibles, sans clignotement ; plus de bouton de tri ni de compteur de cartes.
+- Jouer : faire glisser la carte au centre (ou la toucher deux fois) ; main en grand : deux doigts vers le haut.
+- Dernier pli affiché au centre du tapis ; coup affiché tout de suite chez les invités ; synchronisation allégée.
+- Profil : photo et image de dos toujours re-sélectionnables, aperçu des styles de scores, pseudo du compte par défaut, contrôle « Imposé » par défaut.
+- Le dossier des icônes s'appelle maintenant `img/` (l'ancien dossier `icons/` peut être supprimé).
+
+## Dépannage
+- `{"error":"db_connect"}` : hôte ou identifiants de la base des parties incorrects dans `api/config.php`.
+- `{"error":"acct_db"}` : base des comptes inaccessible (vérifiez `acct_db_*`).
+- Erreur 404 sur `/api/...` : le `.htaccess` de `api/` n'a pas été envoyé (fichier caché), ou `mod_rewrite` est inactif.
+- Erreur 401 permanente : l'en-tête Authorization est supprimé ; vérifiez que les deux `.htaccess` sont présents.
+
+## Contenu
+```
+index.html, manifest.webmanifest, sw.js, .htaccess   application (PWA) ; img/ : icônes
+css/app.css                                           styles (thème Cuenta mi !, clair et sombre)
+js/belote.js                                          règles et IA (héritage jeu2cartes + surcoinche)
+js/ai-worker.js                                       calcul des IA hors du fil principal
+js/game.js                                            partie : synchro, hôte, tapis, gestes, onglets
+js/main.js, store.js, util.js, editor.js, qr.js       accueil, profil, compte, éditeur d'image, QR code
+api/index.php, lib.php, acct.php, config.php          API, base des parties, base des comptes, configuration
+admin/index.php, admin.css, .htaccess                 back-office
+```

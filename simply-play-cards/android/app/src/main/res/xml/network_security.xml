@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le jeu est servi en HTTP par le téléphone lui-même (127.0.0.1) et sur le Wi-Fi local : pas d'Internet, donc pas de HTTPS possible. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

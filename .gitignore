@@ -1,3 +1,10 @@
 data/
 node_modules/
 *.tmp
+
+# Simply Play Cards : configuration et clé propres à chaque hébergement (jamais dans le dépôt)
+simply-play-cards/web/api/config.php
+simply-play-cards/web/api/acct_key.php
+simply-play-cards/android/app/src/main/assets/www/
+simply-play-cards/android/**/build/
+simply-play-cards/android/.gradle/

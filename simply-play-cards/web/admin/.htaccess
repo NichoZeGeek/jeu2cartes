@@ -1,0 +1,3 @@
+# Back-office : la page d'entrée est index.php
+DirectoryIndex index.php
+Options -Indexes
