@@ -51,7 +51,11 @@ jobs:
         run: |
           set -o pipefail
           cd simply-play-cards/android
-          gradle --no-daemon --stacktrace assembleRelease 2>&1 | tee build.log
+          # Maven Central limite parfois les téléchargements (429) : jusqu'à 3 essais
+          for n in 1 2 3; do
+            if gradle --no-daemon --stacktrace assembleRelease 2>&1 | tee build.log; then break; fi
+            [ "$n" = 3 ] && exit 1; echo "Nouvel essai dans 60 s"; sleep 60
+          done
           VER=$(grep -m1 "versionName" app/build.gradle | sed -E "s/.*'(.*)'.*/\1/")
           echo "VER=$VER" >> "$GITHUB_ENV"
           cp app/build/outputs/apk/release/app-release.apk "SimplyPlayCards-$VER.apk"
