@@ -33,39 +33,42 @@ export const canPrint = () => !!(window.SPCApp && SPCApp.print) || !OFF.on;
 export function doPrint() { if (window.SPCApp && SPCApp.print) SPCApp.print(); else window.print(); }
 export function openExternal(url) { if (window.SPCApp && SPCApp.openExternal) SPCApp.openExternal(url); else location.href = url; }
 
-/* ---------- carte « Mode sans Internet » de l'accueil ---------- */
+/* ---------- carte de l'accueil : mode de l'appli (sans Internet / en ligne) ---------- */
+const inApp = () => !!(window.SPCApp && SPCApp.setMode);
 export function homeCard() {
-  if (!OFF.on) return '';
-  if (!OFF.app) return `<div class="c offc"><h2>Partie sur le Wi-Fi local</h2><div class=m>Tu es connecté au téléphone hôte, sans Internet. Garde cette page ouverte pendant la partie ; quand elle sera transférée en ligne, tu recevras ton lien.</div></div>`;
+  if (!OFF.on) return inApp() ? `<div class="c offc modec"><div class=row style="flex-wrap:nowrap;align-items:center"><div style="flex:1"><b>Mode en ligne</b><div class=m>Parties sur le site, avec Internet.</div></div><button class="b s" data-a="modelocal">Mode sans Internet</button></div></div>` : '';
+  if (!OFF.app) return `<div class="c offc"><h2>Partie sur le Wi-Fi local</h2><div class=m>Tu es connecté au téléphone hôte, sans Internet. Garde cette page ouverte pendant la partie ; si elle passe en ligne, tu recevras ton lien.</div></div>`;
   const i = OFF.info || {}, hs = i.hotspot || {}, ips = i.ips || [];
-  const wifiQR = hs.on && hs.ssid ? `WIFI:T:WPA;S:${hs.ssid.replace(/([\\;,:"])/g, '\\$1')};P:${(hs.pass || '').replace(/([\\;,:"])/g, '\\$1')};;` : '';
-  return `<div class="c offc"><h2>Mode sans Internet</h2><div class=m>Ce téléphone sert la partie. Les autres joueurs rejoignent son Wi-Fi, puis scannent le QR code d’invitation de la partie : rien à installer, iPhone compris.</div>
+  const wifiQR = hs.on && hs.ssid ? `WIFI:T:WPA;S:${hs.ssid.replace(/([\;,:"])/g, '\\$1')};P:${(hs.pass || '').replace(/([\;,:"])/g, '\\$1')};;` : '';
+  return `<div class="c offc"><div class=row style="flex-wrap:nowrap;align-items:center"><h2 style="flex:1;margin:0">Mode sans Internet</h2>${inApp() ? '<button class="b s" data-a="modeweb">Mode en ligne</button>' : ''}</div>
+   <div class=m style="margin-top:4px">Ce téléphone sert la partie. Les autres joueurs rejoignent son Wi-Fi, puis scannent le QR code d’invitation de la partie : rien à installer, iPhone compris.</div>
    ${hs.on ? `<div class=wifi><div class=qr>${qrSvg(wifiQR, 150, '#14301f', 'QR code du Wi-Fi')}</div><div><b>1. Rejoindre le Wi-Fi</b><div class=m>Réseau <b>${esc(hs.ssid)}</b><br>Mot de passe <b>${esc(hs.pass || '')}</b></div><button class="b s" data-a="hsoff" style="margin-top:6px">Arrêter le Wi-Fi local</button></div></div>`
-      : `<div class=row style="margin-top:8px"><button class="b p" data-a="hson">Créer le Wi-Fi local</button><button class="b s" data-a="hsset">Point d’accès du téléphone…</button></div>${hs.err ? `<div class="m neg" style="margin-top:6px">${esc(hs.err)}</div>` : ''}`}
+      : `<div class=row style="margin-top:8px"><button class="b p" data-a="hson">Créer le Wi-Fi local</button><button class="b s" data-a="hsset">Point d’accès du téléphone…</button></div>${hs.starting ? '<div class=m style="margin-top:6px">Création en cours…</div>' : ''}${hs.err ? `<div class="m neg" style="margin-top:6px">${esc(hs.err)}</div>` : ''}`}
    <div class=m style="margin-top:8px">${ips.length ? `<b>2.</b> Puis scanner le QR code d’invitation de la partie (icône en haut à droite d’une partie). Adresse du jeu : <b>${esc(base())}</b>` : 'Aucun réseau Wi-Fi pour l’instant : crée le Wi-Fi local ou active le point d’accès du téléphone.'}</div>
-   <details class=archs><summary>Synchronisation en ligne</summary><div class=m>Adresse de ton site Simply Play Cards (version web) : une partie transférée y continue, chaque joueur reçoit son lien.</div>
-    <div class=row style="flex-wrap:nowrap;margin-top:6px"><label for=onurl class=sr>Adresse du site</label><input type=text id=onurl placeholder="https://cartes.mondomaine.fr" value="${esc(i.online || '')}" autocapitalize="off"><button class="b s" data-a="onurl">Enregistrer</button></div>
-    <div class=m style="margin-top:6px">${i.internet ? 'Internet disponible.' : 'Pas d’Internet pour l’instant : les transferts demandés partiront dès son retour.'}</div></details></div>`;
+   <div class=m style="margin-top:8px">${i.internet ? 'Internet disponible : les parties que tu demandes à transférer partent en ligne.' : 'Pas d’Internet : les transferts demandés partiront dès son retour.'}</div></div>`;
 }
 export async function homeClick(a) {
   if (a === 'hson') { if (window.SPCApp && SPCApp.hotspot) { toast('Création du Wi-Fi local…'); SPCApp.hotspot(true); } return true; }
   if (a === 'hsoff') { if (window.SPCApp && SPCApp.hotspot) SPCApp.hotspot(false); await new Promise(r => setTimeout(r, 400)); await refreshInfo(); return true; }
   if (a === 'hsset') { if (window.SPCApp && SPCApp.hotspotSettings) SPCApp.hotspotSettings(); return true; }
-  if (a === 'onurl') { let u = $('#onurl').value.trim().replace(/\/+$/, ''); if (u && !/^https?:\/\//.test(u)) u = 'https://' + u; try { OFF.info = await api('POST', '/_local/online', { url: u }); toast('Adresse enregistrée'); } catch (e) { toast(errMsg(e)); } return true; }
+  return false;
+}
+export function modeClick(a) {
+  if (a === 'modelocal' && inApp()) { SPCApp.setMode('local'); return true; }
+  if (a === 'modeweb' && inApp()) { SPCApp.setMode('web'); return true; }
   return false;
 }
 
 /* ---------- transfert d'une partie vers le site en ligne ---------- */
 export async function syncStatus(gid) { try { const r = await api('GET', '/_local/syncs'); return (r.syncs || []).find(x => x.gid === gid) || null; } catch (e) { return null; } }
 export async function askSync(gid, title) {
-  if (!OFF.info || !OFF.info.online) { toast('Indique d’abord l’adresse de ton site (accueil › Synchronisation en ligne)'); return; }
   try { const r = await api('POST', '/_local/sync', { gid }); showSync(r, title); } catch (e) { toast(errMsg(e)); }
 }
 export function showSync(s, title) {
   if (!s) return;
   const e = entry(s.gid); if (s.links) s.links.forEach(l => { l.me = !!(e && e.mid === l.mid); });
   if (s.status !== 'done') { sheet(`<h2>Transfert en ligne</h2><p class=m>${s.status === 'error' ? `Échec : ${esc(s.err || '')}. Nouvel essai automatique.` : 'Demande enregistrée : la partie sera transférée dès qu’Internet sera disponible. Elle continuera alors sur le site, et chaque joueur recevra son lien.'}</p><button class="b w" data-a="shx">Fermer</button>`); return; }
-  sheet(`<h2>${esc(title || 'Partie')} continue en ligne</h2><div class=m>Chaque joueur ouvre son lien personnel (à scanner ou à envoyer). Les liens restent disponibles ici.</div>
+  sheet(`<h2>${s.local ? 'Liens des joueurs' : esc(title || 'Partie') + ' continue en ligne'}</h2><div class=m>${s.local ? 'Chaque joueur, connecté au Wi-Fi de ce téléphone, scanne son QR code pour retrouver sa place.' : 'Chaque joueur ouvre son lien personnel (à scanner ou à envoyer). Les liens restent disponibles ici.'}</div>
    ${(s.links || []).map((l, i) => `<div class="c lnkc"><div class=row style="flex-wrap:nowrap"><div class=qr>${qrSvg(l.url, 120, '#14301f', 'Lien de ' + l.name)}</div><div style="flex:1;min-width:0"><b>${esc(l.name)}</b>${l.me ? ' <span class=m>(toi)</span>' : ''}<div class="m lnkt">${esc(l.url)}</div>
     <div class=row style="margin-top:6px"><button class="b s" data-a="slcopy" data-i="${i}">Copier</button><button class="b s" data-a="slshare" data-i="${i}">Envoyer</button>${l.me ? `<button class="b s p" data-a="slopen" data-i="${i}">Ouvrir</button>` : ''}</div></div></div></div>`).join('')}
    <button class="b w" data-a="shx">Fermer</button>`);
@@ -80,8 +83,16 @@ export function syncClick(a, b) {
 }
 /* chez les invités : la partie a été transférée, voici le lien personnel */
 export function movedSheet(m) {
+  if (m.where === 'local') { sheet(`<h2>La partie continue sans Internet</h2><p class=m>L’organisateur l’a emportée sur son téléphone (Wi-Fi local). Le moment venu : rejoins son Wi-Fi, puis scanne ton QR code sur son téléphone (onglet Joueurs › Liens des joueurs).</p>${m.url ? `<div class=qrbox>${qrSvg(m.url, 220, '#14301f', 'Ton lien local')}</div><div class="m lnkt" style="text-align:center">${esc(m.url)}</div><button class="b w" id=mvcopy>Copier ce lien</button>` : ''}<button class="b p w" data-a="home">Retour à l’accueil</button>`, { lock: true }); const c = $('#mvcopy'); if (c) c.onclick = () => copyText(m.url, 'Lien copié'); return; }
   sheet(`<h2>La partie continue en ligne</h2><p class=m>Elle a été transférée sur le site. Quand tu retrouves Internet, ouvre ton lien personnel (garde-le : copie-le ou fais-en une capture d’écran).</p>
    <div class=qrbox>${qrSvg(m.url, 260, '#14301f', 'Ton lien personnel')}</div><div class="m lnkt" style="text-align:center">${esc(m.url)}</div>
    <button class="b p w" id=mvcopy>Copier mon lien</button><a class="b w" href="${esc(m.url)}" rel="noopener">Ouvrir (avec Internet)</a><button class="b w" data-a="home">Retour à l’accueil</button>`, { lock: true });
   $('#mvcopy').onclick = () => copyText(m.url, 'Lien copié');
+}
+
+/* partie arrivée du site sur ce téléphone : liens locaux des joueurs (avec l'adresse Wi-Fi du moment) */
+export async function localLinks(gid, title) {
+  try { const r = await api('GET', '/_local/links?gid=' + encodeURIComponent(gid)); await refreshInfo();
+    const b = base(); showSync({ gid, status: 'done', local: true, links: (r.links || []).map(l => ({ mid: l.mid, name: l.name, url: `${b}/#/c/${gid}/${l.mid}/${l.token}` })) }, title);
+  } catch (e) { toast(errMsg(e)); }
 }

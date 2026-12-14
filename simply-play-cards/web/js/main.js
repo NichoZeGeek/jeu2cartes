@@ -1,8 +1,8 @@
 // Simply Play Cards — accueil (mes parties), création, invitation, profil, compte. Routage par #/… comme Cuenta mi !.
-import { $, $$, esc, sleep, toast, sheet, closeSheet, ask, avHTML, avatarSVG, BANK, BACKS, backCSS, fmtDate, icon, IC } from './util.js';
+import { $, $$, esc, sleep, toast, sheet, closeSheet, ask, avHTML, avatarSVG, BANK, BACKS, backCSS, fmtDate, icon, IC, setHTML } from './util.js';
 import { P, saveP, myName, myAv, profBack, acctPseudo, GL, saveGL, entry, addGame, dropGame, api, errMsg, acct, vaultPull, vaultPush } from './store.js';
 import { pickImage, editImage } from './editor.js';
-import { OFF, detect, homeCard, homeClick, syncClick, syncStatus, showSync, openExternal } from './offline.js';
+import { OFF, detect, homeCard, homeClick, modeClick, syncClick, syncStatus, showSync, openExternal } from './offline.js';
 import { openGame, closeGame, current, gameClick, rulesForm, rulesTxt, setTab, scoreTiles } from './game.js';
 
 let MINE = []; let homeTab = 'live'; let mineT = null;
@@ -53,10 +53,10 @@ function homeScreen() {
         <button class=ic data-a="gmenu" data-g="${esc(x.gid)}" aria-label="Plus d’options">${icon(IC.dots)}</button></div>`;
     };
     const open = homeScreen.openArch ? ' open' : '';
-    $('#hb').innerHTML = `${homeCard()}${live.length ? live.map(card).join('') : '<div class="c empty"><div class=m>Aucune partie en cours. Crée une partie et invite tes amis, ou joue contre 3 IA.</div></div>'}
+    setHTML($('#hb'), `${homeCard()}${live.length ? live.map(card).join('') : '<div class="c empty"><div class=m>Aucune partie en cours. Crée une partie et invite tes amis, ou joue contre 3 IA.</div></div>'}
       ${arch.length ? `<details class=archs${open}><summary>Archivées (${arch.length})</summary>${arch.map(card).join('')}</details>` : ''}
       ${gone.length ? `<div class=m style="text-align:center;margin-top:8px">${gone.length} partie(s) n’existe(nt) plus. <button class=lnk data-a="cleangone">Les retirer</button></div>` : ''}
-      <div class=fabs><a class="b p fabb" href="#/nouvelle">${icon(IC.plus)}<span>Nouvelle partie</span></a><button class="b fabb" data-a="joincode">${icon(IC.link)}<span>Rejoindre</span></button></div>`;
+      <div class=fabs><a class="b p fabb" href="#/nouvelle">${icon(IC.plus)}<span>Nouvelle partie</span></a><button class="b fabb" data-a="joincode">${icon(IC.link)}<span>Rejoindre</span></button></div>`);
     const d = $('#hb details'); if (d) d.ontoggle = () => { homeScreen.openArch = d.open; };
   };
   refreshMine().then(draw); if (MINE.length) draw();
@@ -89,7 +89,7 @@ async function createGame(start, btn) {
   btn.disabled = true;
   try {
     const names = [0, 1, 2].map(i => ($('#nai' + i).value || '').trim() || aiNames()[i]);
-    const r = await api('POST', '/games', { title: $('#ntitle').value.trim(), name, av: myAv(), back: profBack(), opts: o, ai: names.map(n => ({ name: n, skill, risk })), start: start === 'play' });
+    const r = await api('POST', '/games', { title: $('#ntitle').value.trim(), name, av: myAv(), back: profBack(), look: { felt: P.felt || 'classique', score: P.score || 'moderne' }, opts: o, ai: names.map(n => ({ name: n, skill, risk })), start: start === 'play' });
     addGame({ gid: r.gid, mid: r.mid, token: r.token, title: $('#ntitle').value.trim() || 'Coinche', felt: P.felt, score: P.score });
     location.hash = `#/g/${r.gid}/${start === 'play' ? 'jeu' : 'joueurs'}`;
   } catch (e) { toast(errMsg(e)); btn.disabled = false; }
@@ -115,7 +115,7 @@ async function joinScreen(code) {
 async function doJoin(btn) {
   const c = joinScreen.ctx, name = $('#jname').value.trim(); if (!name) { toast('Choisis un pseudo'); return; }
   P.name = name; saveP(); btn.disabled = true;
-  try { const r = await api('POST', '/invite/' + c.code, { seat: c.pick(), name, av: myAv() }); addGame({ gid: r.gid, mid: r.mid, token: r.token, title: c.inv.title }); location.hash = `#/g/${r.gid}/jeu`; }
+  try { const r = await api('POST', '/invite/' + c.code, { seat: c.pick(), name, av: myAv() }); addGame({ gid: r.gid, mid: r.mid, token: r.token, title: c.inv.title }); if (r.pending) { toast('Demande envoyée à l’organisateur : il doit accepter que tu prennes cette place.', 5000); } location.hash = `#/g/${r.gid}/jeu`; }
   catch (e) { toast(errMsg(e)); btn.disabled = false; if (e.code === 'seat_taken') joinScreen(c.code); }
 }
 function joinCodeSheet() {
@@ -211,6 +211,7 @@ document.addEventListener('click', async e => {
   if (a === 'home') { location.hash = '#/'; return; }
   if (a === 'forget') { dropGame(b.dataset.g); closeSheet(); location.hash = '#/'; return; }
   if (syncClick(a, b)) return;
+  if (modeClick(a)) return;
   if (OFF.on && await homeClick(a)) { if (route() === '/' || route() === '') homeScreen(); return; }
   if (current() && !$('#game').hidden) { if (a === 'prof') { location.hash = '#/profil'; return; } if (await gameClick(a, b)) return; }
   switch (a) {

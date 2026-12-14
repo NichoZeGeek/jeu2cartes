@@ -3,8 +3,12 @@
 // et publie l'état complet + une vue filtrée par place. Les autres ne reçoivent que leur vue (ils ne voient jamais les mains adverses).
 import { $, $$, sleep, RN, clamp, esc, BACKS, cardHTML, sOf, isRed, SYM, VS, SUITS, SUITN, suitH, bidH, bidT, mult, avHTML, backCSS, toast, sheet, closeSheet, sheetOpen, ask, buzz, snap, icon, IC } from './util.js';
 import { P, saveP, api, errMsg, myName, myAv, profBack, entry, addGame, dropGame, saveGL } from './store.js';
-import { OFF, base, copyText, shareText, doPrint, askSync, syncStatus, showSync, movedSheet } from './offline.js';
+import { OFF, base, copyText, shareText, doPrint, askSync, syncStatus, showSync, movedSheet, localLinks } from './offline.js';
 import { qrSvg, qrCanvas } from './qr.js';
+import { slam, fistSVG } from './fx.js';
+import { Voice } from './rtc.js';
+import { setHTML } from './util.js';
+const logH = x => x.t === 'pass' ? 'Passe' : x.t === 'coinche' ? 'Coinche !' : x.t === 'surcoinche' ? 'Surcoinche !' : bidH(x.v, x.s);
 const BEL = window.BEL;
 const UNDO_GRACE = 1800, UNDOABLE = new Set(['bid', 'pass', 'coinche', 'noCoinche', 'surcoinche', 'noSurcoinche', 'declare', 'play']);
 const team = p => p & 1;
@@ -28,28 +32,28 @@ export function openGame(gid, tab) {
   closeGame();
   G = { gid, e, alive: true, tab: tab || 'jeu', M: { ver: 0, mver: 0, cseq: 0, status: '', host: false, seat: null, meta: null, seats: null, members: [], pub: null, rseq: 0 },
     V: null, H: null, seen: 0, epoch: -1, chat: [], log: [], unread: 0, pend: new Map(), D: { counts: [0, 0, 0, 0], trick: [], bids: {}, hand: [], last: [null, null, null, null] },
-    animating: false, sel: null, p: 0, throwOff: null, dragX: null, zoom: { s: 1, x: 0, y: 0 }, cutK: 16, bv: null, bs: null, declDone: -1, net: 0, first: true, lats: [], tAct: 0, opt: null };
+    animating: false, sel: null, p: 0, throwOff: null, dragX: null, zoom: { s: 1, x: 0, y: 0 }, cutK: 16, bv: null, bs: null, declDone: -1, net: 0, first: true, lats: [], tAct: 0, opt: null, rtcX: -1, voice: null, chatOpen: false, reqAsked: new Set(), offSince: {}, absAsked: {}, myReq: null };
   $('#home').hidden = true; $('#game').hidden = false; document.documentElement.classList.add('ingame'); try { localStorage.setItem('spc.last', gid); } catch (x) {}
   renderShell(); showTab(); loop(G);
   return true;
 }
-export function closeGame() { if (!G) return; G.alive = false; try { G.ctrl && G.ctrl.abort(); } catch (e) {} G = null; document.documentElement.style.setProperty('--back', backCSS(profBack())); $('#game').hidden = true; document.documentElement.classList.remove('ingame'); closeSheet(); }
+export function closeGame() { if (!G) return; G.alive = false; try { if (G.voice) G.voice.stop(); } catch (e) {} try { G.ctrl && G.ctrl.abort(); } catch (e) {} G = null; document.documentElement.style.setProperty('--back', backCSS(profBack())); $('#game').hidden = true; document.documentElement.classList.remove('ingame'); closeSheet(); }
 
 /* ================= synchronisation (attente longue) ================= */
 function kick() { if (G && G.ctrl) try { G.ctrl.abort(); } catch (e) {} }
 async function loop(g) {
   while (g.alive) {
     const M = g.M, H = g.H;
-    const q = `v=${H ? H.ver : M.ver}&m=${M.mver}&c=${M.cseq}&a=${H ? H.lastAct : 0}&h=${H ? 1 : 0}&s=${H && H.ver >= 0 && !H.needState ? 0 : 1}&r=${M.rseq}&p=${g.pend.size ? 1 : 0}&w=${g.first ? 0 : 1}`;
+    const q = `v=${H ? H.ver : M.ver}&m=${M.mver}&c=${M.cseq}&a=${H ? H.lastAct : 0}&h=${H ? 1 : 0}&s=${H && H.ver >= 0 && !H.needState ? 0 : 1}&r=${M.rseq}&p=${g.pend.size ? 1 : 0}&w=${g.first ? 0 : 1}&x=${g.rtcX}`;
     const t0 = Date.now(); g.first = false;
     try {
       g.ctrl = new AbortController();
       const r = await api('GET', `/g/${g.gid}/sync?${q}`, undefined, g.e.token, g.ctrl.signal);
       if (!g.alive) break; g.net = 0; netBadge(); onSync(g, r);
-      if (Date.now() - t0 < 300 && r.ver === M.ver && !r.acts?.length && !r.chat && !r.meta) await sleep(900);
+      if (Date.now() - t0 < 300 && r.ver === M.ver && !r.acts?.length && !r.chat && !r.meta && !r.rtc?.length) await sleep(900);
     } catch (e) {
       if (!g.alive) break; if (e && e.name === 'AbortError') continue;
-      if (e.status === 410 && e.code === 'moved' && e.data) { const x = entry(g.gid); if (x) { x.moved = e.data.url; saveGL(); } movedSheet(e.data); break; }
+      if (e.status === 410 && e.code === 'moved' && e.data) { const x = entry(g.gid); if (x) { x.moved = e.data.url; saveGL(); } try { if (g.voice) g.voice.stop(); } catch (y) {} movedSheet(e.data); break; }
       if (e.status === 410) { goneSheet('Cette partie a été supprimée par son organisateur.'); break; }
       if (e.status === 401) { goneSheet('Tu ne fais plus partie de cette partie.'); break; }
       g.net++; netBadge(); await sleep(Math.min(6000, 800 * g.net));
@@ -62,9 +66,10 @@ function goneSheet(t) { sheet(`<h2>Partie indisponible</h2><p class=m>${esc(t)}<
 function onSync(g, r) {
   const M = g.M, wasHost = !!g.H;
   M.status = r.status; M.seat = r.seat; M.hostMember = r.hostMember; M.me = r.me;
-  if (r.meta) { M.meta = r.meta; M.seats = r.seats; M.members = r.members; M.mver = r.mver; const e = entry(g.gid); if (e && e.title !== r.meta.title) addGame({ gid: g.gid, title: r.meta.title }); applyBack(); }
-  if (r.online) { let ch = false; for (const m of M.members) { const on = r.online.includes(m.id); if (m.online !== on) { m.online = on; ch = true; } } if (ch && G.tab === 'joueurs') tabR(); }
-  if (r.chat) { for (const c of r.chat) if (!g.chat.some(x => x.id === c.id)) { g.chat.push(c); if (c.mid !== M.me && g.tab !== 'disc') g.unread++; if (c.mid !== M.me) bubble(seatOfMember(c.mid), c.t.length > 26 ? c.t.slice(0, 24) + '…' : c.t); } M.cseq = r.cseq; }
+  if (r.xseq != null) { if (r.rtc && g.voice) for (const x of r.rtc) g.voice.signal(x.from, x.d); g.rtcX = r.xseq; }
+  if (r.meta) { M.meta = r.meta; M.seats = r.seats; M.members = r.members; M.mver = r.mver; const e = entry(g.gid); if (e && e.title !== r.meta.title) addGame({ gid: g.gid, title: r.meta.title }); applyBack(); applyLook(); reqsR(); voiceSync(); if (!g.vAuto) { g.vAuto = 1; const e2 = entry(g.gid); if (e2 && e2.voice) setTimeout(() => { if (G === g && !(g.voice && g.voice.on)) voiceJoin(e2.voice === 'v'); }, 300); else { const me = M.members.find(x => x.id === r.me); if (me && me.media > 0) api('POST', `/g/${g.gid}/media`, { m: 0 }, g.e.token).catch(() => {}); } } }
+  if (r.online) { let ch = false; for (const m of M.members) { const on = r.online.includes(m.id); if (m.online !== on) { m.online = on; ch = true; } } if (ch && G.tab === 'joueurs') tabR(); if (ch) voiceSync(); absentCheck(); }
+  if (r.chat) { for (const c of r.chat) if (!g.chat.some(x => x.id === c.id)) { g.chat.push(c); if (c.mid !== M.me && g.tab !== 'disc' && !(g.tab === 'jeu' && g.chatOpen)) g.unread++; if (c.mid !== M.me && chatOn()) bubble(seatOfMember(c.mid), c.t.length > 40 ? c.t.slice(0, 38) + '…' : c.t, false, true); } M.cseq = r.cseq; chatR(); }
   else if (r.cseq === M.cseq) M.cseq = r.cseq;
   if (r.res) for (const x of r.res) { const a = g.pend.get(x.id); g.pend.delete(x.id); M.rseq = Math.max(M.rseq, x.id); if (x.res && x.res.err) actionError(x.res, a); }
   if ('pub' in r) M.pub = r.pub;
@@ -191,7 +196,7 @@ function setView(v) {
 function syncD() {
   const v = G.V, d = G.D; if (!v) return;
   d.counts = v.counts.slice(); d.trick = v.table.map(x => ({ p: x.p, c: x.c }));
-  d.bids = {}; if (['bid', 'coinche', 'surco'].includes(v.phase)) for (const x of v.bid.log) d.bids[x.p] = x.t === 'pass' ? 'Passe' : bidH(x.v, x.s);
+  d.bids = {}; if (['bid', 'coinche', 'surco'].includes(v.phase)) for (const x of v.bid.log) d.bids[x.p] = logH(x);
   const h = seated() ? v.hand : []; d.hand = d.hand.filter(c => h.includes(c)); const fresh = h.filter(c => !d.hand.includes(c)); if (fresh.length) { d.hand.push(...fresh); sortIds(d.hand, v.trump); }
   if (v.lastTrick == null) d.last = [null, null, null, null];
   if (G.opt) { if (v.hand.includes(G.opt.c)) { d.hand = d.hand.filter(c => c !== G.opt.c); if (!d.trick.some(x => x.c === G.opt.c)) d.trick.push({ p: mySeat(), c: G.opt.c }); } else G.opt = null; }
@@ -212,7 +217,7 @@ const animOK = () => G && G.tab === 'jeu' && !document.hidden && !$('#game').hid
 function nameOf(p) { const s = seatK(p); if (s.k === 'ai') return s.name; const m = G.M.members.find(x => x.id === s.mid); return m ? m.name : '?'; }
 function avOf(p) { const s = seatK(p); if (s.k === 'ai') return avHTML(s.av || [0, 0], true); const m = G.M.members.find(x => x.id === s.mid); return avHTML(m ? m.av : 'b:0'); }
 function seatOfMember(mid) { const s = G.M.seats || []; for (let i = 0; i < 4; i++) if (s[i] && s[i].k === 'h' && s[i].mid === mid) return i; return -1; }
-function logSys(t) { G.log.push({ k: 'sys', t, at: Date.now() }); if (G.log.length > 150) G.log.splice(0, 30); if (G.tab === 'disc') tabR(); }
+function logSys(t) { G.log.push({ k: 'sys', t, at: Date.now() }); if (G.log.length > 150) G.log.splice(0, 30); chatR(); }
 
 async function onEvent(e, v, later) {
   const A = animOK(), d = G.D;
@@ -226,8 +231,8 @@ async function onEvent(e, v, later) {
     }
     case 'bid': d.bids[e.p] = bidH(e.v, e.s); paintSeats(); paintBidlog(); logSys(`${nameOf(e.p)} : ${bidT(e.v, e.s)}`); if (A) { snap(); await sleep(220); } break;
     case 'pass': d.bids[e.p] = 'Passe'; paintSeats(); paintBidlog(); if (A) await sleep(140); break;
-    case 'coinche': d.bids[e.p] = 'Coinche !'; paintSeats(); logSys(`${nameOf(e.p)} coinche !`); banner('Coinche !'); buzz(30); if (A) await sleep(1100); break;
-    case 'surcoinche': d.bids[e.p] = 'Surcoinche !'; paintSeats(); logSys(`${nameOf(e.p)} surcoinche !`); banner('Surcoinche !'); buzz(40); if (A) await sleep(1200); break;
+    case 'coinche': d.bids[e.p] = 'Coinche !'; paintSeats(); paintBidlog(); fistR(); logSys(`${nameOf(e.p)} coinche ${e.v ? bidT(e.v, e.s) + ' ' : ''}!`); if (A) await slam('coinche', `${esc(nameOf(e.p))} coinche${e.v ? ' ' + esc(bidT(e.v, e.s)) : ''}`); else buzz(40); break;
+    case 'surcoinche': d.bids[e.p] = 'Surcoinche !'; paintSeats(); paintBidlog(); fistR(); logSys(`${nameOf(e.p)} surcoinche !`); if (A) await slam('surcoinche', `${esc(nameOf(e.p))} surcoinche`); else buzz(60); break;
     case 'play-start': { const b = v.bid; d.bids = {}; logSys(`Contrat : ${bidT(b.value, b.suit)} par ${nameOf(b.by)}${mult(b)}.`); sortIds(d.hand, v.trump); if (A) { paintSeats(); paintBidlog(); layout(true); toast(`${nameOf(b.by)} joue ${bidT(b.value, b.suit)}${mult(b)}`); await sleep(500); } break; }
     case 'declare': logSys(`${nameOf(e.p)} annonce ${e.labels.join(', ')} (${e.pts}).`); bubble(e.p, e.labels.join(', ')); if (A) await sleep(700); break;
     case 'belote': logSys(`${nameOf(e.p)} : belote !`); bubble(e.p, 'Belote !', true); if (A) await sleep(700); break;
@@ -243,20 +248,23 @@ function renderShell() {
   $('#game').innerHTML = `<header class=gh><button class=ic data-a="home" aria-label="Retour à mes parties">${icon(IC.back, 24)}</button>
    <div class=t><b id=gtitle></b><small id=gsub></small></div><span id=net class=netb hidden>Hors ligne…</span><div class=sc id=gsc></div><button class=ic data-a="qr" aria-label="QR code d’invitation">${icon(IC.qr, 24)}</button></header>
    <div id=vjeu class=tabv><div id=table><div id=world><div id=seats></div><div id=bidlog></div><div id=piles></div><div id=spreads></div><div id=trick></div><div id=status></div></div><div id=chip></div><button id=zoom0 class=zb data-a="zoom0" hidden>1:1</button><div id=stage></div></div>
-    <div id=ctl></div><div id=shade></div><div id=hand></div><div id=exphead><b>Ta main</b><span>Touche une carte pour la choisir · glisse vers le bas pour refermer</span></div>
-    <button class=fab id=undob data-a="undo" aria-label="Annuler mon dernier coup" hidden>${icon(IC.undo)}<span>Annuler</span></button><div id=gest></div></div>
-   <div id=vscores class=tabv hidden></div><div id=vjoueurs class=tabv hidden></div><div id=vdisc class=tabv hidden></div><nav class=bn id=bn aria-label="Menu de la partie"></nav>`;
+    <div id=ctl></div><button id=fistb hidden type=button></button><div id=shade></div><div id=hand></div><div id=exphead><b>Ta main</b><span>Touche une carte pour la choisir · glisse vers le bas pour refermer</span></div>
+    <button class=fab id=undob data-a="undo" aria-label="Annuler mon dernier coup" hidden>${icon(IC.undo)}<span>Annuler</span></button><div id=gest></div>
+    <div id=chatbar hidden><button class=cbt data-a="chatopen" aria-label="Ouvrir la discussion">${icon(IC.chat, 18)}<span class=cbl></span><i class=bdg hidden></i></button><button class=cbv data-a="voice" aria-label="Audio" hidden></button></div>
+    <div id=chatd hidden><div class=cdh><b>Discussion</b><button class=ic data-a="chatclose" aria-label="Refermer la discussion">${icon(IC.down, 22)}</button></div><div class="msgs cmsgs"></div><div class=cmp><div class=qk>${QUICK.map(q => `<button data-a="quick" data-v="${q}">${q}</button>`).join('')}</div><div class=row><label for=msgin2 class=sr>Message</label><input type=text id=msgin2 maxlength="300" placeholder="Écrire à la table…" enterkeyhint="send"><button class=send data-a="send" data-k="msgin2" aria-label="Envoyer">${icon(IC.send, 20)}</button></div></div></div></div>
+   <div id=vscores class=tabv hidden></div><div id=vjoueurs class=tabv hidden></div><div id=vdisc class=tabv hidden></div><nav class=bn id=bn aria-label="Menu de la partie"></nav><div id=gpop hidden></div>`;
+  $('#msgin2').addEventListener('keydown', e => { if (e.key === 'Enter') sendMsg($('#msgin2').value, 'msgin2'); });
   $('#vjeu').addEventListener('pointerdown', down);
   applyBack();
 }
 export function showTab() {
   if (!G) return; for (const k of ['jeu', 'scores', 'joueurs', 'disc']) $('#v' + k).hidden = G.tab !== k;
-  if (G.tab === 'disc') G.unread = 0;
+  if (G.tab === 'disc') G.unread = 0; chatR();
   if (G.tab === 'jeu') { $('#trick').innerHTML = ''; syncD(); paint(); requestAnimationFrame(() => layout(false)); } else tabR();
   tabsR();
 }
 export function setTab(k) { if (!G) return; G.tab = k; showTab(); }
-function render() { if (!G) return; header(); if (G.tab === 'jeu') { if (!G.animating) paint(); } else tabR(); tabsR(); }
+function render() { if (!G) return; header(); if (G.tab === 'jeu') { if (!G.animating) paint(); chatR(); } else tabR(); tabsR(); }
 function header() {
   const M = G.M, v = G.V, me = team(mySeat()), sc = v ? v.scores : (M.pub && M.pub.scores) || [0, 0];
   $('#gtitle').textContent = M.meta ? M.meta.title : 'Partie';
@@ -288,13 +296,14 @@ function paintSeats() {
     const b = d.bids[p] || ''; if (el.dataset.b !== b) { el.dataset.b = b; const old = el.querySelector('.bub.pb'); if (old) old.remove();
       if (b) { const be = document.createElement('div'); be.className = `bub pb${s === 2 ? ' lo' : ''}${/coinche/i.test(b) ? ' hot' : ''}`; be.innerHTML = b; el.appendChild(be); } }
   }
+  paintVideos();
 }
 function paintCount(p) { const s = seatEl(p); if (!s) return; const f = s.querySelector('.fan'); if (f) { s.dataset.n = G.D.counts[p]; f.innerHTML = fanH(G.D.counts[p]); } }
 function paintBidlog() {
   const el = $('#bidlog'); if (!el) return; const v = G.V;
   if (!v || !['bid', 'coinche', 'surco'].includes(v.phase) || !v.bid.log.length) { el.innerHTML = ''; el.dataset.h = ''; return; }
   const L = v.bid.log.slice(-6);
-  const h = `<div class=blh>Enchères</div>` + L.map((x, i) => `<div class="bl${i === L.length - 1 ? ' last' : ''}"><span>${esc(nameOf(x.p))}</span><b>${x.t === 'pass' ? 'Passe' : bidH(x.v, x.s)}</b></div>`).join('') + (v.bid.coinched ? `<div class="bl last hot"><b>Coinché${v.bid.surcoinched ? ', surcoinché' : ''}</b></div>` : '');
+  const h = `<div class=blh>Enchères</div>` + L.map((x, i) => `<div class="bl${i === L.length - 1 ? ' last' : ''}"><span>${esc(nameOf(x.p))}</span><b>${logH(x)}</b></div>`).join('') + (v.bid.coinched && !v.bid.log.some(x => x.t === 'coinche') ? `<div class="bl last hot"><b>Coinché${v.bid.surcoinched ? ', surcoinché' : ''}</b></div>` : '');
   if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; }
 }
 function paintPiles() {
@@ -327,9 +336,18 @@ function paint() {
 }
 
 /* ================= panneau d'action ================= */
+function fistR() {
+  const f = $('#fistb'); if (!f) return; const v = G.V, L = v && v.legal || {};
+  const on = v && seated() && G.tab === 'jeu' && !G.chatOpen && ((v.phase === 'bid' && L.coinche && !L.bid) || (v.phase === 'surco' && L.surcoinche));
+  if (!on) { f.hidden = true; return; }
+  const sur = v.phase === 'surco', k = sur ? 'sur' : 'co';
+  if (f.dataset.a !== k) { f.dataset.a = k; f.className = sur ? 'sur' : ''; f.setAttribute('aria-label', sur ? 'Surcoincher' : 'Coincher'); f.innerHTML = `<span class=fb>${fistSVG()}</span><span class=fl>${sur ? 'Tu surcoinches ?' : 'Tu coinches ?'}</span>`; }
+  f.hidden = false;
+}
 function ctlR() {
   const el = $('#ctl'); if (!el) return; const v = G.V, M = G.M; let h = '';
   if (M.status === 'lobby') h = M.meta && isAdmin() ? `<div class=hd><b>Tout le monde est là ?</b></div><div class=m>Les places libres sont tenues par des IA ; un ami peut les prendre à tout moment avec le QR code (onglet Joueurs).</div><div class=acts><button class=b data-a="tab" data-k="joueurs">Inviter</button><button class="b p" data-a="start">Lancer la partie</button></div>` : `<div class=hd><b>Salon d’attente</b></div><div class=m>L’organisateur va lancer la partie.</div>`;
+  else if (!seated() && G.myReq) h = `<div class=hd><b>En attente de l’organisateur…</b></div><div class=m>Ta demande pour prendre la place de ${esc(nameOf(G.myReq.seat))} lui a été envoyée.</div>`;
   else if (!seated() && v) h = `<div class=hd><b>Tu regardes la partie</b></div><div class=acts><button class="b p" data-a="tab" data-k="joueurs">Prendre une place</button></div>`;
   else if (v && !G.animating) {
     const L = v.legal || {}, b = v.bid;
@@ -339,10 +357,11 @@ function ctlR() {
       else if (L.deal) h = `<div class=hd><b>Distribue les cartes</b><span class=m>par paquets</span></div><div class=acts>${(L.patterns || [[3, 2, 3]]).map((p, i) => `<button class="b${i ? '' : ' p'}" data-a="deal" data-v="${i}">${p.join('-')}</button>`).join('')}</div>`;
     } else if (v.phase === 'bid' && L.bid) {
       const vs = L.bid.values; if (G.bv == null || !vs.includes(G.bv)) G.bv = vs[0];
-      const hist = b.log.length ? `<div class=bhist>${b.log.map((x, i) => `<span class="${i === b.log.length - 1 ? 'last' : ''}">${esc(nameOf(x.p))} <b>${x.t === 'pass' ? 'Passe' : bidH(x.v, x.s)}</b></span>`).join('')}</div>` : '<div class=m style="margin-bottom:6px">Tu parles en premier.</div>';
+      const hist = b.log.length ? `<div class=bhist>${b.log.map((x, i) => `<span class="${i === b.log.length - 1 ? 'last' : ''}">${esc(nameOf(x.p))} <b>${logH(x)}</b></span>`).join('')}</div>` : '<div class=m style="margin-bottom:6px">Tu parles en premier.</div>';
       h = `<div class=hd><b>Ton enchère</b>${b.by != null ? `<span class=m>à battre : ${bidH(b.value, b.suit)}</span>` : ''}</div>${hist}
        <div class=vals>${vs.map(x => `<button class="${G.bv === x ? 'on' : ''}" data-a="bv" data-v="${x}">${x === 250 ? 'Capot' : x}</button>`).join('')}</div>
        <div class=suits>${L.bid.suits.map(s => `<button class="${isRed(s) ? 'r' : ''}${s.length > 1 ? ' t' : ''}${G.bs === s ? ' on' : ''}" data-a="bs" data-v="${s}" aria-label="${SUITN[s]}">${s.length > 1 ? s : SYM[s] + VS}</button>`).join('')}</div>
+       ${L.coinche ? `<button class="b w fistin" data-a="co">${fistSVG()}<span>Tu coinches ? <b>Coinche !</b></span></button>` : ''}
        <div class=acts><button class=b data-a="bpass">Passe</button><button class="b p" data-a="bgo" ${G.bs && vs.length ? '' : 'disabled'} style="flex:1.4">${G.bs ? `Annoncer ${bidT(G.bv, G.bs)}` : 'Choisis une couleur'}</button></div>`;
     } else if (v.phase === 'coinche' && L.coinche) h = `<div class=hd><b>${esc(nameOf(b.by))} a pris ${bidH(b.value, b.suit)}</b></div><div class=m>Tu penses qu’ils vont chuter ? Coincher double les points.</div><div class=acts><button class=b data-a="noco">Laisser passer</button><button class="b p dd" data-a="co">Coinche !</button></div>`;
     else if (v.phase === 'surco' && L.surcoinche) h = `<div class=hd><b>On vous a coinchés !</b></div><div class=m>${esc(nameOf(b.by))} a pris ${bidH(b.value, b.suit)}. Surcoincher quadruple les points.</div><div class=acts><button class=b data-a="nosur">Non</button><button class="b p dd" data-a="sur">Surcoinche !</button></div>`;
@@ -350,6 +369,7 @@ function ctlR() {
     else if (v.phase === 'end' || v.phase === 'over') h = endPanel(v);
   }
   if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; } el.classList.toggle('wait', !!(G.posting && !G.H)); const fb = h ? `calc(var(--handh) + ${el.offsetHeight + 16}px)` : ''; $('#undob').style.bottom = fb;
+  fistR(); const f = $('#fistb'); if (f) f.style.bottom = `calc(var(--handh) + ${(h ? el.offsetHeight : 0) + 16}px)`;
   const cr = $('#cutr'); if (cr) cr.oninput = () => { G.cutK = +cr.value; $('#cutv').textContent = G.cutK + ' cartes'; };
 }
 const isAdmin = () => { const m = G && G.M.members.find(x => x.id === G.M.me); return !!(m && m.role === 'admin'); };
@@ -357,7 +377,7 @@ const isAdmin = () => { const m = G && G.M.members.find(x => x.id === G.M.me); r
 /* ================= animations (héritage jeu2cartes) ================= */
 let tt2; function gest(t) { const e = $('#gest'); if (!e) return toast(t); e.textContent = t; e.classList.add('on'); clearTimeout(tt2); tt2 = setTimeout(() => e.classList.remove('on'), 1600); }
 function banner(t) { if (!animOK()) return; const e = document.createElement('div'); e.className = 'banner'; e.textContent = t; document.body.appendChild(e); setTimeout(() => e.remove(), 1350); }
-function bubble(p, txt, hot) { if (p < 0 || !animOK()) return; const s = seatEl(p); if (!s) return; const b = document.createElement('div'); b.className = 'bub tmp' + (scr(p) === 2 ? ' lo' : '') + (hot ? ' hot' : ''); b.textContent = txt; s.appendChild(b); setTimeout(() => b.remove(), 2200); }
+function bubble(p, txt, hot, chat) { if (p < 0 || !animOK()) return; const s = seatEl(p); if (!s) return; s.querySelectorAll('.bub.tmp.chat').forEach(x => x.remove()); const b = document.createElement('div'); b.className = 'bub tmp' + (scr(p) === 2 ? ' lo' : '') + (hot ? ' hot' : '') + (chat ? ' chat' : ''); b.textContent = txt; s.appendChild(b); setTimeout(() => b.remove(), chat ? 5200 : 2200); }
 const ctr = el => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 function fly(from, to, html, rot = 0, w0 = 56, w1 = w0, dur = 420) {
   return new Promise(res => { const f = document.createElement('div'); f.className = 'fly'; f.style.width = w0 + 'px'; f.style.height = w0 * 1.44 + 'px'; f.style.fontSize = w0 * .24 + 'px'; f.innerHTML = html;
@@ -564,44 +584,39 @@ export function tabR() {
     const sc = v ? v.scores : (M.pub && M.pub.scores) || [0, 0], tot = v ? v.opts.target : (M.meta ? M.meta.opts.target : 1000), pc = x => Math.min(100, Math.round(x / tot * 100)), wins = M.meta ? M.meta.wins : [0, 0];
     const nm2 = t => [0, 1, 2, 3].filter(p => team(p) === t).map(nameOf).map(esc).join(' & ');
     const hist = v ? v.hist : [];
-    $('#vscores').innerHTML = `<div class="pad sc-${esc(scoreOf())}"><div class="c sbox"><div class=row style="justify-content:space-between"><span class=m>Partie en ${tot}${M.meta && M.meta.match > 1 ? ` · partie n°${M.meta.match}` : ''}</span><span class=m>${v ? 'Manche ' + v.round : ''}</span></div>
+    setHTML($('#vscores'), `<div class="pad sc-${esc(scoreOf())}"><div class="c sbox"><div class=row style="justify-content:space-between"><span class=m>Partie en ${tot}${M.meta && M.meta.match > 1 ? ` · partie n°${M.meta.match}` : ''}</span><span class=m>${v ? 'Manche ' + v.round : ''}</span></div>
      <div class=hero><div><b>Nous</b> <span class=m>${nm2(me)}</span><div class="big pos">${sc[me]}</div><div class=bar><i style="width:${pc(sc[me])}%"></i></div></div><div><b>Eux</b> <span class=m>${nm2(1 - me)}</span><div class=big>${sc[1 - me]}</div><div class="bar e"><i style="width:${pc(sc[1 - me])}%"></i></div></div></div>
      ${(wins[0] || wins[1]) ? `<div class=m style="margin-top:8px">Parties gagnées : Nous ${wins[me]} · Eux ${wins[1 - me]}</div>` : ''}</div>
      <div class="c sbox">${hist.length ? `<table class=sct><thead><tr><th>#</th><th>Contrat</th><th class=n>Nous</th><th class=n>Eux</th></tr></thead><tbody>${hist.map(h => `<tr><td class=m>${h.round}</td><td><b>${bidH(h.value, h.suit)}</b> <span class=m>${esc(nameOf(h.by))}</span><div class=m><span class="${h.made ? 'pos' : 'neg'}">${h.made ? 'réussi' : 'chuté'}</span>${h.surcoinched ? ' · surcoinché ×4' : h.coinched ? ' · coinché ×2' : ''}</div></td><td class="n pos">${h.rd[me] || '–'}</td><td class=n>${h.rd[1 - me] || '–'}</td></tr>`).join('')}</tbody><tfoot><tr><td></td><td>Total</td><td class="n pos">${sc[me]}</td><td class=n>${sc[1 - me]}</td></tr></tfoot></table>` : '<div class=m>Aucune manche terminée pour l’instant.</div>'}</div>
      ${v && v.res && (v.phase === 'end' || v.phase === 'over') ? '<button class="b w" data-a="endsheet">Détail de la dernière manche</button>' : ''}
-     <div class=m style="text-align:center;margin-top:10px">Style du tableau : <button class=lnk data-a="prefs">changer</button></div></div>`;
+     <div class=m style="text-align:center;margin-top:10px">Style du tableau : <button class=lnk data-a="prefs">changer</button></div></div>`);
   } else if (G.tab === 'joueurs') {
     const adm = isAdmin(), link = M.meta ? `${base()}/#/j/${M.meta.code}` : '', o = M.meta ? M.meta.opts : {};
     const seg = (p, k, list, cur) => `<div class=seg>${list.map(([x, l]) => `<button class="${cur === x ? 'on' : ''}" data-a="aiset" data-p="${p}" data-k="${k}" data-v="${x}" ${adm ? '' : 'disabled'}>${l}</button>`).join('')}</div>`;
     const seatRow = p => { const k = seatK(p), isMe = k.k === 'h' && k.mid === M.me, mem = k.k === 'h' ? M.members.find(x => x.id === k.mid) : null, rel = (p - mySeat() + 4) & 3;
       return `<div class=who><div class=av>${avOf(p)}</div><div class=nm><b>${esc(nameOf(p))}${k.k === 'ai' ? ' <span class=m>(IA)</span>' : ''}${isMe ? ' <span class=m>(toi)</span>' : ''}</b><span class=m>${seated() ? (rel === 0 ? 'toi' : rel === 2 ? 'partenaire' : 'adversaire') : (team(p) ? 'équipe Est-Ouest' : 'équipe Nord-Sud')}${mem ? (mem.online ? ' · <span class=pos>en ligne</span>' : ' · absent') : ''}${k.k === 'h' && k.mid === M.hostMember ? ' · mène la partie' : ''}</span></div>
-       ${k.k === 'ai' && !seated() ? `<button class="b s p" data-a="take" data-p="${p}">Prendre</button>` : ''}${k.k === 'h' && adm && !isMe ? `<button class="b s" data-a="free" data-p="${p}">Libérer</button>` : ''}${k.k === 'h' && !adm && !isMe && seated() && mem && !mem.online ? `<button class="b s" data-a="replace" data-p="${p}">Faire jouer une IA</button>` : ''}</div>
+       ${k.k === 'ai' && !seated() ? `<button class="b s p" data-a="take" data-p="${p}">Prendre</button>` : ''}${k.k === 'h' && adm && !isMe ? `<button class="b s" data-a="free" data-p="${p}">Libérer</button>` : ''}${k.k === 'h' && !isMe && (seated() || adm) && mem && !mem.online && M.status === 'play' ? `<button class="b s" data-a="replace" data-p="${p}">Faire jouer une IA</button>` : ''}</div>
        ${k.k === 'ai' ? `<div class=aicfg><span class=m>Niveau</span>${seg(p, 'skill', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']], k.skill)}<span class=m>Prise de risque</span>${seg(p, 'risk', [[2, 'Prudente'], [3, 'Normale'], [4, 'Osée']], k.risk)}</div>` : ''}`; };
-    $('#vjoueurs').innerHTML = `<div class=pad>${M.status === 'lobby' && adm ? '<button class="b p w" data-a="start" style="margin:0 0 12px">Lancer la partie</button>' : ''}
+    setHTML($('#vjoueurs'), `<div class=pad>${M.status === 'lobby' && adm ? '<button class="b p w" data-a="start" style="margin:0 0 12px">Lancer la partie</button>' : ''}
      <div class="c inv"><button class=qrbig data-a="qr" aria-label="Afficher le QR code en plein écran">${link ? qrSvg(link, 230, '#14301f', 'QR code d’invitation') : ''}</button><h2>Inviter</h2><div class=m>Fais scanner le QR code : ton ami prend la place d’une IA, même en cours de partie.</div>
       <div class=lrow><span>Code <b class=code>${M.meta ? esc(M.meta.code) : ''}</b></span><button class="b s" data-a="cpy" data-k="code">Copier le code</button></div>
       <div class=lrow><span><b>Lien d’invitation</b><small>pour un nouveau joueur</small></span><div class=row><button class="b s" data-a="cpy" data-k="inv">Copier</button><button class="b s" data-a="shr" data-k="inv">Partager</button><button class="b s" data-a="qr" data-k="inv">QR code</button></div></div>
       <div class=lrow><span><b>Lien de connexion</b><small>pour ouvrir la partie à ta place sur un autre appareil : ne le donne pas</small></span><div class=row><button class="b s" data-a="cpy" data-k="con">Copier</button><button class="b s" data-a="shr" data-k="con">Partager</button><button class="b s" data-a="qr" data-k="con">QR code</button></div></div></div>
      <div class=c><h2>Apparence de cette partie</h2><span class=lab style="margin-top:0">Dos des cartes${adm ? ' (vu par tous les joueurs)' : ' (choisi par l’organisateur)'}</span>
       ${adm ? `<div class=backs>${BACKS.map((bk, i) => `<button class="${!gameBack().custom && (gameBack().i | 0) === i ? 'on' : ''}" style="background:${esc(bk)}" data-a="gback" data-v="${i}" aria-label="Dos ${i + 1}"></button>`).join('')}${P.backImg ? `<button class="${gameBack().custom === P.backImg ? 'on' : ''}" style="background:${esc(backCSS({ custom: P.backImg }))}" data-a="gback" data-v="img" aria-label="Mon image"></button>` : ''}</div>` : `<div class=row><span class=minib style="background:${esc(backCSS(gameBack()))}"></span></div>`}
-      <span class=lab>Tapis (pour toi)</span><div class=felts>${FELTS.map(([k, l]) => `<button class="felt-${k}${feltOf() === k ? ' on' : ''}" data-a="gfelt" data-v="${k}"><span>${l}</span></button>`).join('')}</div>
-      <span class=lab>Tableau des scores (pour toi)</span>${scoreTiles(scoreOf(), 'gscore')}</div>
+      ${adm ? '' : `<div style="margin-top:10px"><button class="tg ${ownLook() ? 'on' : ''}" data-a="gown" data-v="${ownLook() ? 0 : 1}"><span>Mon propre tapis et tableau des scores sur ce téléphone</span><i></i></button></div>`}
+      ${adm || ownLook() ? `<span class=lab>Tapis${adm ? ' (vu par tous les joueurs)' : ' (pour toi)'}</span><div class=felts>${FELTS.map(([k, l]) => `<button class="felt-${k}${feltOf() === k ? ' on' : ''}" data-a="gfelt" data-v="${k}"><span>${l}</span></button>`).join('')}</div>
+      <span class=lab>Tableau des scores${adm ? ' (vu par tous les joueurs)' : ' (pour toi)'}</span>${scoreTiles(scoreOf(), 'gscore')}` : `<div class=m style="margin-top:6px">Tapis et tableau des scores : ceux choisis par l’organisateur.</div>`}</div>
      <div class=c><div class=m style="margin-bottom:4px">Le sens du jeu est ${o.dir === 'cw' ? 'celui des aiguilles d’une montre' : 'l’inverse des aiguilles d’une montre'}.</div>${[0, 1, 2, 3].map(seatRow).join('')}</div>
      <div class=c><h2>Règles</h2><div class=m>${rulesTxt(o)}</div>${adm ? `<div class=row style="margin-top:8px"><button class="b s" data-a="rules">Modifier les règles…</button><button class="b s" data-a="reset">Recommencer à zéro…</button>${v && v.phase === 'over' ? '<button class="b s p" data-a="revanche">Revanche</button>' : ''}</div>` : ''}</div>
-     ${OFF.app && adm ? `<div class=c><h2>Continuer en ligne</h2><div class=m>Quand Internet revient, la partie (scores, manche en cours, discussion) est transférée sur ton site : chaque joueur reçoit son lien pour continuer, même chacun chez soi.</div><div class=row style="margin-top:8px"><button class="b s p" data-a="tosync">Transférer la partie en ligne</button><button class="b s" data-a="syncinfo">Liens des joueurs</button></div></div>` : ''}
+     ${!OFF.on && adm && window.SPCApp && SPCApp.toLocal ? `<div class=c><h2>Continuer sans Internet</h2><div class=m>Emporte la partie sur ce téléphone (avion, vacances…) : il crée un Wi-Fi local et les autres joueurs le rejoignent. La partie en ligne s’arrête ; tu pourras la renvoyer en ligne plus tard.</div><div class=row style="margin-top:8px"><button class="b s p" data-a="tolocal">Emporter la partie sans Internet</button></div></div>` : ''}
+     ${OFF.app && adm ? `<div class=c><h2>Continuer en ligne</h2><div class=m>Quand Internet revient, la partie (scores, manche en cours, discussion) est transférée sur ton site : chaque joueur reçoit son lien pour continuer, même chacun chez soi.</div><div class=row style="margin-top:8px"><button class="b s p" data-a="tosync">Transférer la partie en ligne</button><button class="b s" data-a="syncinfo">Liens en ligne</button><button class="b s" data-a="loclinks">Liens des joueurs (Wi-Fi)</button></div></div>` : ''}
      <div class=c><h2>Cette partie</h2><div class=row><button class="b s" data-a="arch">Archiver</button><button class="b s" data-a="leave">Quitter la partie…</button>${adm ? '<button class="b s d" data-a="delgame">Supprimer la partie…</button>' : ''}</div>
-      <div class=m style="margin-top:6px">${G.lats.length ? `Réactivité de tes derniers coups : ${(G.lats.reduce((x, y) => x + y, 0) / G.lats.length / 1000).toFixed(1).replace('.', ',')} s. ` : ''}${G.H ? 'Ton téléphone mène la partie (moteur et IA) : garde l’appli ouverte. Si tu t’absentes, un autre joueur prend le relais automatiquement.' : 'La partie est menée par le téléphone d’un des joueurs, et reprise automatiquement par un autre s’il s’absente.'}</div></div></div>`;
-  } else if (G.tab === 'disc') {
-    G.unread = 0; const items = [...G.chat.map(c => ({ k: 'msg', mid: c.mid, t: c.t, at: c.at })), ...G.log].sort((a, b) => a.at - b.at).slice(-150);
-    $('#vdisc').innerHTML = `<div class=msgs>${items.length ? items.map(m => { if (m.k === 'sys') return `<div class=ev>${esc(m.t)}</div>`; const mem = M.members.find(x => x.id === m.mid); const p = seatOfMember(m.mid);
-      return m.mid === M.me ? `<div class="mg me"><div class=tx>${esc(m.t)}</div></div>` : `<div class=mg><div class=av>${avHTML(mem ? mem.av : 'b:0')}</div><div class=tx><small>${esc(mem ? mem.name : '?')}${p < 0 ? '' : ''}</small>${esc(m.t)}</div></div>`; }).join('') : '<div class=ev>Aucun message</div>'}</div>
-     <div class=cmp><div class=qk>${['Bien joué !', 'Allez partenaire !', 'Aïe…', 'On y croit', 'Vite !'].map(q => `<button data-a="quick" data-v="${q}">${q}</button>`).join('')}</div>
-     <div class=row><label for=msgin class=sr>Message</label><input type=text id=msgin maxlength="300" placeholder="Écrire à la table…"><button class=send data-a="send" aria-label="Envoyer">${icon(IC.send, 20)}</button></div></div>`;
-    const vd = $('#vdisc'); vd.scrollTop = vd.scrollHeight; const mi = $('#msgin'); mi.onkeydown = e => { if (e.key === 'Enter') sendMsg(mi.value); };
-  }
+      <div class=m style="margin-top:6px">${G.lats.length ? `Réactivité de tes derniers coups : ${(G.lats.reduce((x, y) => x + y, 0) / G.lats.length / 1000).toFixed(1).replace('.', ',')} s. ` : ''}${G.H ? 'Ton téléphone mène la partie (moteur et IA) : garde l’appli ouverte. Si tu t’absentes, un autre joueur prend le relais automatiquement.' : 'La partie est menée par le téléphone d’un des joueurs, et reprise automatiquement par un autre s’il s’absente.'}</div></div></div>`);
+  } else if (G.tab === 'disc') { G.unread = 0; discR(); }
 }
 export const rulesTxt = o => [`Partie en ${o.target}`, o.count === 'auto' ? 'contrat + points faits' : 'contrat seul', o.rules === 'enforce' ? 'coups imposés' : o.rules === 'free' ? 'coups libres' : 'coups avec alerte', o.annonces ? 'annonces' : 'sans annonces', o.ta ? 'tout atout / sans atout' : null, o.surcoinche ? 'surcoinche' : 'sans surcoinche', o.dir === 'cw' ? 'sens horaire' : 'sens anti-horaire'].filter(Boolean).join(' · ');
-function sendMsg(t) { t = String(t || '').trim(); if (!t) return; const mi = $('#msgin'); if (mi) mi.value = ''; api('POST', `/g/${G.gid}/chat`, { t }, G.e.token).then(() => kick()).catch(e => toast(errMsg(e))); }
+function sendMsg(t, k) { t = String(t || '').trim(); if (!t) return; const mi = $('#' + (k || 'msgin')); if (mi) { mi.value = ''; mi.defaultValue = ''; } api('POST', `/g/${G.gid}/chat`, { t }, G.e.token).then(() => kick()).catch(e => toast(errMsg(e))); }
 
 /* ================= clics de l'écran de jeu ================= */
 export async function gameClick(a, b) {
@@ -632,8 +647,24 @@ export async function gameClick(a, b) {
     case 'rules': rulesSheet(); return true;
     case 'aiset': { const p = +b.dataset.p; post('/seat', { seat: p, [b.dataset.k]: +b.dataset.v }).catch(() => {}); const s = G.M.seats[p]; if (s) s[b.dataset.k] = +b.dataset.v; tabR(); return true; }
     case 'free': if (await ask('Libérer cette place ?', `${esc(nameOf(+b.dataset.p))} sera remplacé par une IA. Il pourra reprendre une place libre plus tard.`, 'Libérer', true)) post('/seat', { seat: +b.dataset.p, free: true }, 'Place libérée').catch(() => {}); return true;
-    case 'replace': post('/replace', { seat: +b.dataset.p }, 'Une IA prend sa place').catch(() => {}); return true;
-    case 'take': post('/take', { seat: +b.dataset.p }, 'Tu es à table').catch(() => {}); return true;
+    case 'replace': { const p = +b.dataset.p; if (!(await ask('Faire jouer une IA ?', `${esc(nameOf(p))} est absent. Une IA jouera à sa place ; il pourra reprendre une place en revenant.`, 'Remplacer par une IA'))) return true;
+      post('/replace', { seat: p }).then(r => toast(r.pending ? 'Demande envoyée à l’organisateur' : 'Une IA prend sa place')).catch(() => {}); return true; }
+    case 'take': post('/take', { seat: +b.dataset.p }).then(r => { if (r.pending) { G.myReq = { seat: +b.dataset.p, at: Date.now() }; toast('Demande envoyée à l’organisateur'); } else toast('Tu es à table'); paint(); }).catch(() => {}); return true;
+    case 'reqok': case 'reqno': reqAnswer(b.dataset.id, a === 'reqok'); return true;
+    case 'absok': { const p = +b.dataset.p; popClose(); post('/replace', { seat: p }, 'Une IA prend sa place').catch(() => {}); return true; }
+    case 'absno': popClose(); return true;
+    case 'chatopen': G.chatOpen = true; G.unread = 0; chatR(); setTimeout(() => { const i = $('#msgin2'); if (i) i.focus({ preventScroll: true }); }, 60); tabsR(); return true;
+    case 'chatclose': G.chatOpen = false; chatR(); return true;
+    case 'voice': voiceSheet(); return true;
+    case 'vjoin': voiceJoin(b.dataset.v === 'cam'); return true;
+    case 'vleave': voiceLeave(); return true;
+    case 'vmic': if (G.voice) { G.voice.setMic(!G.voice.mic); voiceR(); } return true;
+    case 'vcam': if (G.voice) G.voice.setCam(!G.voice.cam).then(voiceR); return true;
+    case 'vresume': if (G.voice) G.voice.resume(); voiceR(); return true;
+    case 'chaton': P.chatBar = b.dataset.v === '1'; saveP(); chatR(); discR(true); return true;
+    case 'tolocal': toLocal(); return true;
+    case 'loclinks': localLinks(G.gid, G.M.meta && G.M.meta.title); return true;
+    case 'gown': addGame({ gid: G.gid, own: b.dataset.v === '1' }); applyLook(); tabR(); return true;
     case 'qr': qrSheet(b.dataset.k || 'inv'); return true;
     case 'cpy': { const t = b.dataset.k === 'code' ? G.M.meta.code : linkOf(b.dataset.k); copyText(t, b.dataset.k === 'code' ? 'Code copié' : 'Lien copié'); return true; }
     case 'shr': shareLink(b.dataset.k); return true;
@@ -643,8 +674,10 @@ export async function gameClick(a, b) {
     case 'prefs': scoreSheet(); return true;
     case 'setscore2': G.pickScore = b.dataset.v; $$('#sh .scst button').forEach(x => x.classList.toggle('on', x.dataset.v === G.pickScore)); return true;
     case 'okscore': if (G.pickScore) addGame({ gid: G.gid, score: G.pickScore }); closeSheet(); tabR(); return true;
-    case 'gscore': addGame({ gid: G.gid, score: b.dataset.v }); tabR(); return true;
-    case 'gfelt': addGame({ gid: G.gid, felt: b.dataset.v }); tabR(); return true;
+    case 'gscore': case 'gfelt': { const k = a === 'gfelt' ? 'felt' : 'score';
+      if (isAdmin()) { const lk = Object.assign({ felt: lookOf().felt, score: lookOf().score }, { [k]: b.dataset.v }); G.M.meta.look = lk; post('/look', { look: lk }, k === 'felt' ? 'Tapis changé pour tous' : 'Tableau des scores changé pour tous').catch(() => {}); }
+      else addGame({ gid: G.gid, own: true, [k]: b.dataset.v });
+      applyLook(); tabR(); return true; }
     case 'gback': post('/back', { back: b.dataset.v === 'img' ? { custom: P.backImg } : { i: +b.dataset.v } }, 'Dos des cartes changé pour tous').catch(() => {}); return true;
     case 'spread': spreadSheet(+b.dataset.t); return true;
     case 'share': shareText(G.M.meta.title, 'Viens jouer à la coinche avec moi', linkOf('inv')); return true;
@@ -654,7 +687,7 @@ export async function gameClick(a, b) {
     case 'leave': if (await ask('Quitter la partie ?', 'Ta place sera reprise par une IA et la partie disparaîtra de ta liste.', 'Quitter', true)) { post('/leave').then(() => { dropGame(g.gid); location.hash = '#/'; }).catch(() => {}); } return true;
     case 'delgame': if (await ask('Supprimer la partie ?', 'Elle disparaîtra pour tous les joueurs.', 'Supprimer', true)) api('DELETE', `/g/${g.gid}`, undefined, g.e.token).then(() => { toast('Partie supprimée'); dropGame(g.gid); location.hash = '#/'; }).catch(e => toast(errMsg(e))); return true;
     case 'quick': sendMsg(b.dataset.v); return true;
-    case 'send': sendMsg($('#msgin').value); return true;
+    case 'send': sendMsg($('#' + (b.dataset.k || 'msgin')).value, b.dataset.k || 'msgin'); return true;
   }
   return false;
 }
@@ -700,8 +733,11 @@ export function scoreTiles(cur, action) {
 }
 function scoreSheet() { G.pickScore = null; sheet(`<h2>Style du tableau des scores</h2><div class=m style="margin-bottom:8px">Pour cette partie (ton choix par défaut se règle dans ton profil).</div>${scoreTiles(scoreOf(), 'setscore2')}<div class=acts style="margin-top:14px"><button class=b data-a="shx">Annuler</button><button class="b p" data-a="okscore">Valider</button></div>`); }
 const FELTS = [['classique', 'Classique'], ['ardoise', 'Tableau d’écolier'], ['bistrot', 'Bistrot']];
-function feltOf() { return (G && entry(G.gid) && entry(G.gid).felt) || P.felt || 'classique'; }
-function scoreOf() { return (G && entry(G.gid) && entry(G.gid).score) || P.score || 'moderne'; }
+function lookOf() { const l = G && G.M.meta && G.M.meta.look; return { felt: (l && l.felt) || P.felt || 'classique', score: (l && l.score) || P.score || 'moderne' }; }
+function ownLook() { const e = G && entry(G.gid); return e && e.own && !isAdmin() ? e : null; }
+function feltOf() { const o = ownLook(); return (o && o.felt) || lookOf().felt; }
+function scoreOf() { const o = ownLook(); return (o && o.score) || lookOf().score; }
+function applyLook() { const t = $('#table'); if (t) t.className = 'felt-' + feltOf(); if (G && G.tab === 'scores') tabR(); }
 function endPanel(v) {
   const r = v.res, me = team(mySeat()); if (!r) return '';
   const b = r.bid, us = r.tk === me, over = v.phase === 'over', win = v.scores[me] > v.scores[1 - me];
@@ -734,3 +770,128 @@ export function rulesForm(o) {
 }
 /* accès pour les tests automatisés et le débogage dans la console */
 window.__spc = { current: () => G, act, mySeat };
+
+/* ================= 1.5 : discussion sur le plateau ================= */
+const QUICK = ['Bien joué !', 'Allez partenaire !', 'Aïe…', 'On y croit', 'Vite !'];
+const chatOn = () => P.chatBar !== false;
+function msgsH(max) {
+  const M = G.M, items = [...G.chat.map(c => ({ k: 'msg', mid: c.mid, t: c.t, at: c.at })), ...G.log].sort((a, b) => a.at - b.at).slice(-max);
+  return items.length ? items.map(m => { if (m.k === 'sys') return `<div class=ev>${esc(m.t)}</div>`; const mem = M.members.find(x => x.id === m.mid);
+    return m.mid === M.me ? `<div class="mg me"><div class=tx>${esc(m.t)}</div></div>` : `<div class=mg><div class=av>${avHTML(mem ? mem.av : 'b:0')}</div><div class=tx><small>${esc(mem ? mem.name : '?')}</small>${esc(m.t)}</div></div>`; }).join('') : '<div class=ev>Aucun message</div>';
+}
+function chatR() {
+  if (!G || !$('#chatbar')) return; const bar = $('#chatbar'), dr = $('#chatd'), M = G.M;
+  const show = chatOn() && G.tab === 'jeu'; bar.hidden = !show || G.chatOpen; dr.hidden = !show || !G.chatOpen;
+  if (G.tab === 'disc') discMsgs();
+  if (!show) return;
+  if (G.chatOpen) { const box = dr.querySelector('.cmsgs'), atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 30; setHTML(box, msgsH(60)); if (atEnd || !box.dataset.s) { box.scrollTop = box.scrollHeight; box.dataset.s = 1; } G.unread = 0; return; }
+  const last = [...G.chat].reverse().find(c => c.mid !== M.me), fresh = last && Date.now() - last.at < 20000;
+  const mem = last && M.members.find(x => x.id === last.mid);
+  bar.querySelector('.cbl').textContent = fresh ? `${mem ? mem.name : '?'} : ${last.t}` : 'Écrire à la table…';
+  bar.classList.toggle('fresh', !!fresh); const bd = bar.querySelector('.bdg'); bd.hidden = !G.unread; bd.textContent = G.unread || '';
+  if (fresh) { clearTimeout(chatR.t); chatR.t = setTimeout(chatR, 20500 - (Date.now() - last.at)); }
+  voiceBtn();
+}
+function discMsgs() { const box = $('#vdisc .dmsgs'), sc = $('#vdisc'); if (!box) return; const atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 40; setHTML(box, msgsH(150)); if (atEnd || !box.dataset.s) { sc.scrollTop = sc.scrollHeight; box.dataset.s = 1; } }
+function discR(force) {
+  const vd = $('#vdisc'); if (!vd) return;
+  if (force || !vd.querySelector('.dmsgs')) {
+    const keep = $('#msgin') ? $('#msgin').value : '';
+    vd.innerHTML = `<div class=dset><div class="c dcard"><button class="tg ${chatOn() ? 'on' : ''}" data-a="chaton" data-v="${chatOn() ? 0 : 1}"><span>Discussion sur le plateau<small>bandeau en bas du jeu et bulles près des joueurs</small></span><i></i></button></div><div class="c dcard" id=vcard></div></div>
+     <div class="msgs dmsgs"></div>
+     <div class=cmp><div class=qk>${QUICK.map(q => `<button data-a="quick" data-v="${q}">${q}</button>`).join('')}</div>
+     <div class=row><label for=msgin class=sr>Message</label><input type=text id=msgin maxlength="300" placeholder="Écrire à la table…" enterkeyhint="send"><button class=send data-a="send" data-k="msgin" aria-label="Envoyer">${icon(IC.send, 20)}</button></div></div>`;
+    const mi = $('#msgin'); mi.value = keep; mi.onkeydown = e => { if (e.key === 'Enter') sendMsg(mi.value, 'msgin'); };
+  }
+  discMsgs(); voiceR();
+}
+
+/* ================= 1.5 : demandes à l'organisateur, joueurs absents ================= */
+function popOpen(h, key) { const p = $('#gpop'); if (!p) return; p.innerHTML = `<div class=gpc role=dialog aria-modal=true>${h}</div>`; p.dataset.k = key || ''; p.hidden = false; buzz([30, 40, 30]); }
+function popClose(key) { const p = $('#gpop'); if (!p || (key && p.dataset.k !== key)) return; p.hidden = true; p.innerHTML = ''; p.dataset.k = ''; }
+const popOn = () => { const p = $('#gpop'); return p && !p.hidden; };
+function memName(mid) { const m = G.M.members.find(x => x.id === mid); return m ? m.name : '?'; }
+function reqsR() {
+  if (!G || !G.M.meta) return; const M = G.M, reqs = M.meta.reqs || [];
+  const mine = reqs.find(r => r.mid === M.me && r.k !== 'replace');
+  if (G.myReq && !mine) { if (!seated()) toast('L’organisateur n’a pas accepté ta demande (ou elle a expiré).', 4000); else toast('L’organisateur t’a fait une place : à toi de jouer !'); G.myReq = null; }
+  else if (mine) G.myReq = { seat: mine.seat, at: mine.at };
+  const cur = $('#gpop') && $('#gpop').dataset.k; if (cur && cur.startsWith('req:') && !reqs.some(r => 'req:' + r.id === cur)) popClose(cur);
+  if (!isAdmin() || popOn()) return;
+  const r = reqs.find(x => !G.reqAsked.has(x.id)); if (!r) return;
+  const sk = seatK(r.seat), what = r.k === 'replace' ? `<b>${esc(memName(r.mid))}</b> propose de faire jouer une IA à la place de <b>${esc(memName(r.target))}</b>, absent.`
+    : `<b>${esc(memName(r.mid))}</b> veut prendre la place de <b>${esc(sk.k === 'ai' ? sk.name : nameOf(r.seat))}</b>${sk.k === 'ai' ? ' (IA)' : ''}.`;
+  popOpen(`<div class=gpt>${r.k === 'replace' ? 'Remplacer un joueur ?' : 'Nouveau joueur'}</div><p>${what}</p><div class=acts><button class=b data-a="reqno" data-id="${esc(r.id)}">Refuser</button><button class="b p" data-a="reqok" data-id="${esc(r.id)}">Accepter</button></div>`, 'req:' + r.id);
+}
+function reqAnswer(id, ok) { G.reqAsked.add(id); popClose(); api('POST', `/g/${G.gid}/req`, { id, ok }, G.e.token).then(r => { toast(r.res === 'done' ? 'C’est fait' : r.res === 'refused' ? 'Demande refusée' : 'Cette demande n’est plus valable'); kick(); }).catch(e => toast(errMsg(e))); setTimeout(reqsR, 400); }
+function absentCheck() {
+  if (!G || !isAdmin() || G.M.status !== 'play' || !G.M.seats) return; const now = Date.now();
+  for (let p = 0; p < 4; p++) {
+    const k = seatK(p); if (k.k !== 'h' || k.mid === G.M.me) continue; const mem = G.M.members.find(x => x.id === k.mid); if (!mem) continue;
+    if (mem.online) { delete G.offSince[k.mid]; if (($('#gpop') || {}).dataset?.k === 'abs:' + k.mid) popClose(); continue; }
+    G.offSince[k.mid] = G.offSince[k.mid] || now;
+    if (now - G.offSince[k.mid] > 50000 && now - (G.absAsked[k.mid] || 0) > 300000 && !popOn()) {
+      G.absAsked[k.mid] = now;
+      popOpen(`<div class=gpt>${esc(mem.name)} ne répond plus</div><p>Son téléphone ne donne plus de nouvelles depuis une minute. Faire jouer une IA à sa place ? Il pourra reprendre une place en revenant.</p><div class=acts><button class=b data-a="absno">Attendre</button><button class="b p" data-a="absok" data-p="${p}">Remplacer par une IA</button></div>`, 'abs:' + k.mid);
+    }
+  }
+}
+
+/* ================= 1.5 : audio et vidéo ================= */
+function voiceOf() {
+  if (!G.voice) G.voice = new Voice(G.M.me, (to, d) => api('POST', `/g/${G.gid}/rtc`, { to, d }, G.e.token).catch(() => {}), () => { voiceR(); paintVideos(); });
+  return G.voice;
+}
+function voiceSync() {
+  if (!G || !G.voice || !G.voice.on) { paintVideos(); return; }
+  const act = G.M.members.filter(m => m.media > 0 && m.online && !m.quit && m.id !== G.M.me).map(m => m.id);
+  G.voice.update(act); paintVideos(); voiceBtn();
+}
+async function voiceJoin(cam) {
+  const v = voiceOf(); if (!v.supported) { toast('Ton navigateur ne gère pas l’audio en direct.'); return; }
+  if (v.on) v.stop(); closeSheet(); toast(cam ? 'Activation du micro et de la caméra…' : 'Activation du micro…');
+  await v.start(cam); if (v.err) toast(v.err, 5000);
+  try { await api('POST', `/g/${G.gid}/media`, { m: v.cam ? 2 : 1 }, G.e.token); } catch (e) { toast(errMsg(e)); }
+  addGame({ gid: G.gid, voice: cam ? 'v' : 'a' }); kick(); voiceR(); voiceSync();
+}
+async function voiceLeave() {
+  if (G.voice) G.voice.stop(); addGame({ gid: G.gid, voice: '' }); closeSheet();
+  try { await api('POST', `/g/${G.gid}/media`, { m: 0 }, G.e.token); } catch (e) {} kick(); voiceR(); paintVideos();
+}
+function voiceCardH() {
+  const v = G.voice, on = v && v.on, M = G.M, act = M.members.filter(m => m.media > 0 && !m.quit && m.id !== M.me);
+  const sec = window.isSecureContext && navigator.mediaDevices;
+  if (!on) return `<h2>Audio et vidéo</h2><div class=m>Parlez-vous pendant la partie, comme autour d’une vraie table. Une fois activé, le son reste ouvert ; tu peux couper ton micro à tout moment.${sec ? '' : ' Sur le Wi-Fi local, ce navigateur ne peut pas utiliser ton micro : tu entendras et verras les autres seulement.'}</div>
+    ${act.length ? `<div class=m style="margin-top:6px">Déjà en audio : ${act.map(m => esc(m.name)).join(', ')}</div>` : ''}
+    <div class=row style="margin-top:10px"><button class="b s p" data-a="vjoin" data-v="aud">${icon(IC.phone, 18)} Activer l’audio</button><button class="b s" data-a="vjoin" data-v="cam">${icon(IC.cam, 18)} Audio + vidéo</button></div>
+    <div class=m style="margin-top:6px;font-size:.8rem">Connexion directe entre téléphones : ça marche sur un même Wi-Fi et avec la plupart des box ; entre deux connexions 4G, ça peut échouer.</div>`;
+  const peers = act.map(m => { const p = v.peers.get(m.id), st = p ? p.pc.connectionState : (m.online ? 'connexion…' : 'absent'); return `<span class=vpeer>${esc(m.name)} <small class="${st === 'connected' ? 'pos' : 'm'}">${st === 'connected' ? 'connecté' : st === 'failed' ? 'échec' : st === 'new' || st === 'connecting' ? 'connexion…' : esc(st)}</small></span>`; }).join('');
+  return `<h2>Audio et vidéo <span class="tag on">actif</span></h2>${v.err ? `<div class="m neg">${esc(v.err)}</div>` : ''}${v.blocked ? '<button class="b p w" data-a="vresume">Activer le son</button>' : ''}
+    <div class=vpeers>${peers || '<span class=m>Personne d’autre pour l’instant : les autres joueurs doivent aussi activer l’audio.</span>'}</div>
+    <div class=row style="margin-top:10px">${v.local && v.local.getAudioTracks().length ? `<button class="b s${v.mic ? '' : ' p'}" data-a="vmic">${icon(v.mic ? IC.mic : IC.micoff, 18)} ${v.mic ? 'Couper le micro' : 'Rallumer le micro'}</button>` : ''}${v.canCapture ? `<button class="b s" data-a="vcam">${icon(v.cam ? IC.camoff : IC.cam, 18)} ${v.cam ? 'Couper la caméra' : 'Allumer la caméra'}</button>` : ''}<button class="b s d" data-a="vleave">${icon(IC.phoneoff, 18)} Quitter</button></div>`;
+}
+function voiceR() { if (!G) return; const c = $('#vcard'); if (c) setHTML(c, voiceCardH()); if ($('#sh .vsheet')) setHTML($('#sh .vsheet'), voiceCardH()); voiceBtn(); }
+function voiceSheet() { if (G.voice && G.voice.blocked) G.voice.resume(); sheet(`<div class=vsheet>${voiceCardH()}</div><button class="b w" data-a="shx" style="margin-top:10px">Fermer</button>`); }
+function voiceBtn() {
+  const b = $('#chatbar .cbv'); if (!b || !G) return; const v = G.voice, on = v && v.on, others = G.M.members.some(m => m.media > 0 && m.id !== G.M.me && !m.quit);
+  b.hidden = !(on || others); b.className = 'cbv' + (on ? (v.mic ? ' on' : ' mute') : ' inv') + (v && v.blocked ? ' blk' : '');
+  b.innerHTML = icon(on ? (v.mic && v.local ? IC.mic : IC.micoff) : IC.phone, 18); b.setAttribute('aria-label', on ? 'Audio activé : réglages' : 'Des joueurs sont en audio : rejoindre');
+}
+function paintVideos() {
+  if (!G || !$('#seats')) return; const v = G.voice;
+  for (let p = 0; p < 4; p++) {
+    const el = seatEl(p); if (!el) continue; const k = seatK(p), av = el.querySelector('.av'); if (!av) continue;
+    const mid = k.k === 'h' ? k.mid : null, mem = mid && G.M.members.find(x => x.id === mid);
+    const s = v && v.on && mid ? v.streamOf(mid) : null, vid = s && (mid === G.M.me ? v.cam : v.hasVideo(mid));
+    let ve = av.querySelector('video');
+    if (vid) { if (!ve) { ve = document.createElement('video'); ve.className = 'vid'; ve.muted = true; ve.autoplay = true; ve.setAttribute('playsinline', ''); av.appendChild(ve); } if (ve.srcObject !== s) { ve.srcObject = s; ve.play().catch(() => {}); } ve.classList.toggle('me', mid === G.M.me); }
+    else if (ve) ve.remove();
+    let mi = av.querySelector('.mici'); const on = !!(mem && mem.media > 0);
+    if (on && !mi) { mi = document.createElement('i'); mi.className = 'mici'; mi.innerHTML = icon(IC.mic, 11); av.appendChild(mi); } else if (!on && mi) mi.remove();
+  }
+}
+/* appli Android en ligne : emporter la partie sur le Wi-Fi local du téléphone */
+async function toLocal() {
+  if (!(await ask('Emporter la partie sans Internet ?', 'La partie s’arrête ici et continue sur ce téléphone, qui crée un Wi-Fi local. Les autres joueurs le rejoindront avec un QR code. Tu pourras la renvoyer en ligne plus tard.', 'Emporter la partie'))) return;
+  try { SPCApp.toLocal(JSON.stringify({ gid: G.gid, mid: G.M.me, token: G.e.token, title: G.M.meta ? G.M.meta.title : '' })); toast('Transfert vers ce téléphone…'); } catch (e) { toast('Impossible : mets l’appli à jour.'); }
+}

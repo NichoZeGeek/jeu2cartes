@@ -77,5 +77,18 @@ export const IC = {
   dots: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>', robot: '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 8V4M9 13h.01M15 13h.01"/>',
   qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 14h2v2h-2zM18 14h2M14 18h2M18 18h2v2h-2zM16 16h2v2h-2z"/>', printer: '<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>', down: '<path d="M6 9l6 6 6-6"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', micoff: '<path d="M9 9V6a3 3 0 0 1 6 0v5M15 14a3 3 0 0 1-6-1M5 11a7 7 0 0 0 11 5.6M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/>',
+  cam: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>', camoff: '<path d="M3 6h9M16 10l5-3v10l-5-3M16 14v4H5a2 2 0 0 1-2-2V8M3 3l18 18"/>',
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>', phoneoff: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2M3 3l18 18"/>',
   rot: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>', rotr: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>', flip: '<path d="M12 3v18M8 7l-5 5 5 5M16 7l5 5-5 5"/>', zoomr: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4M8 11h6"/>',
 };
+/* 1.5 : remplace le contenu d'un bloc sans perdre ce qu'on est en train de taper (valeur, curseur, focus) */
+export function setHTML(el, h) {
+  if (!el || el.__h === h) return;
+  const keep = [...el.querySelectorAll('input[id]:not([type=checkbox]):not([type=radio]):not([type=range]),textarea[id]')]
+    .filter(i => i.value !== i.defaultValue || document.activeElement === i)
+    .map(i => ({ id: i.id, v: i.value, f: document.activeElement === i, s: i.selectionStart, e: i.selectionEnd }));
+  el.innerHTML = h; el.__h = h;
+  for (const k of keep) { const n = el.querySelector('#' + CSS.escape(k.id)); if (!n) continue; n.value = k.v; if (k.f) { n.focus({ preventScroll: true }); try { n.setSelectionRange(k.s, k.e); } catch (e) {} } }
+}

@@ -50,11 +50,13 @@ public final class Api {
     static HttpError E(int s, String c) { return new HttpError(s, c); }
 
     /* ================= données ================= */
-    static final class Member { String id, name, av, role; long joinedAt, seenAt; boolean archived, quit; }
+    static final class Member { String id, name, av, role; long joinedAt, seenAt; boolean archived, quit; int media; }
+    static final class Rtc { long id; String from, to, data; long at; }
     static final class Act { long id; String mid; int seat; String role, data, res; long at; boolean done; }
     static final class Chat { long id; String mid, text; long at; }
     static final class Game {
-        String id, code, title, status = "lobby", creator = "", hostMember = "", state, back;
+        String id, code, title, status = "lobby", creator = "", hostMember = "", state, back, look;
+        final List<Object> reqs = new ArrayList<>(); final List<Rtc> rtc = new ArrayList<>(); long xseq; final Map<String, String> tokens = new LinkedHashMap<>();
         Map<String, Object> opts, pub, meta; List<Object> seats;
         long ver = 1, mver = 1, cseq = 0, aseq = 0, hostSeen, createdAt, seenAt, deletedAt;
         String[] views = new String[4];
@@ -73,8 +75,10 @@ public final class Api {
     volatile boolean dirty; volatile boolean alive = true; public volatile int port = 8080;
     final Object syncWake = new Object();
 
-    public Api(File dataFile, Platform p) {
-        file = dataFile; platform = p; load();
+    final String onlineDefault;
+    public Api(File dataFile, Platform p) { this(dataFile, p, ""); }
+    public Api(File dataFile, Platform p, String online) {
+        file = dataFile; platform = p; onlineDefault = online == null ? "" : online.replaceAll("/+$", ""); load();
         Thread saver = new Thread(() -> { while (alive) { try { Thread.sleep(1500); } catch (InterruptedException e) { break; } if (dirty) save(); } }, "spc-save");
         saver.setDaemon(true); saver.start();
         Thread syncer = new Thread(this::syncLoop, "spc-sync"); syncer.setDaemon(true); syncer.start();
@@ -162,19 +166,30 @@ public final class Api {
     }
     List<Object> membersOut(Game g) {
         long n = now(); List<Object> l = new ArrayList<>();
-        for (Member m : g.members) l.add(o("id", m.id, "name", m.name, "av", m.av, "role", m.role, "quit", m.quit, "online", n - m.seenAt < 30000));
+        for (Member m : g.members) l.add(o("id", m.id, "name", m.name, "av", m.av, "role", m.role, "quit", m.quit, "online", n - m.seenAt < 30000, "media", (long) m.media));
         return l;
     }
     Map<String, Object> metaOf(Game g) { Map<String, Object> m = g.meta != null ? g.meta : o(); if (!m.containsKey("match")) m.put("match", 1L); if (!m.containsKey("wins")) m.put("wins", a(0L, 0L)); return m; }
     Map<String, Object> gameMeta(Game g) {
         Map<String, Object> m = metaOf(g);
-        return o("back", g.back == null ? null : Json.parse(g.back), "id", g.id, "title", g.title, "code", g.code, "opts", cleanOpts(g.opts), "status", g.status,
+        return o("back", g.back == null ? null : Json.parse(g.back), "look", g.look == null ? null : Json.parse(g.look), "reqs", reqsOf(g), "id", g.id, "title", g.title, "code", g.code, "opts", cleanOpts(g.opts), "status", g.status,
                 "match", lng(m.get("match"), 1), "wins", m.get("wins"), "creator", g.creator, "created_at", g.createdAt);
     }
     void ensureAdmin(Game g) {
         for (Member m : g.members) if ("admin".equals(m.role) && !m.quit) return;
         for (Object s : g.seats) if ("h".equals(sk(s))) { Member m = g.member(str(get(s, "mid"))); if (m != null) m.role = "admin"; return; }
     }
+    static final long REQ_TTL = 180000;
+    List<Object> reqsOf(Game g) { long n = now(); g.reqs.removeIf(x -> n - lng(get(x, "at"), 0) >= REQ_TTL); return new ArrayList<>(g.reqs); }
+    boolean adminOnline(Game g, String except) { long n = now(); for (Member m : g.members) if ("admin".equals(m.role) && !m.quit && !m.id.equals(except) && m.seenAt > n - 45000) return true; return false; }
+    boolean needApproval(Game g, String mid) { return "play".equals(g.status) && adminOnline(g, mid); }
+    void addReq(Game g, Map<String, Object> req) {
+        reqsOf(g); g.reqs.removeIf(x -> str(get(x, "k")).equals(req.get("k")) && lng(get(x, "seat"), -1) == lng(req.get("seat"), -2) && str(get(x, "mid")).equals(req.get("mid")));
+        req.put("id", rid(6)); req.put("at", now()); g.reqs.add(req); while (g.reqs.size() > 12) g.reqs.remove(0); g.mver++;
+    }
+    static final List<String> FELTS = java.util.Arrays.asList("classique", "ardoise", "bistrot"), SCORES = java.util.Arrays.asList("moderne", "carnet", "ardoise");
+    static String cleanLook(Object v) { Map<String, Object> m = map(v); if (m == null) return null; String f = FELTS.contains(str(m.get("felt"))) ? str(m.get("felt")) : null, sc = SCORES.contains(str(m.get("score"))) ? str(m.get("score")) : null;
+        return f == null && sc == null ? null : write(o("felt", f == null ? "classique" : f, "score", sc == null ? "moderne" : sc)); }
     String uniqueCode() { String c; outer: while (true) { c = rid(8); for (Game x : games.values()) if (c.equals(x.code)) continue outer; return c; } }
 
     /* ================= requêtes ================= */
@@ -242,7 +257,7 @@ public final class Api {
             g.seats = new ArrayList<>(); g.seats.add(o("k", "h", "mid", mt[0]));
             for (int k = 1; k <= 3; k++) g.seats.add(aiSeat(k - 1, k - 1 < ai.size() ? ai.get(k - 1) : null));
             g.status = truthy(b.get("start")) ? "play" : "lobby"; g.meta = o("match", 1L, "wins", a(0L, 0L)); g.creator = mt[0];
-            g.createdAt = g.seenAt = now(); g.back = back; games.put(g.id, g); changed();
+            g.createdAt = g.seenAt = now(); g.back = back; g.look = cleanLook(b.get("look")); games.put(g.id, g); changed();
             return o("gid", g.id, "mid", mt[0], "token", mt[1], "code", g.code);
         }, true);
 
@@ -282,6 +297,7 @@ public final class Api {
             Game g = game(g0.id); writable(g);
             if (!"ai".equals(sk(g.seats.get(seat)))) throw E(409, "seat_taken");
             String[] mt = newMember(g, name, av, "member");
+            if (needApproval(g, mt[0])) { addReq(g, o("k", "join", "mid", mt[0], "seat", (long) seat)); changed(); return o("gid", g.id, "mid", mt[0], "token", mt[1], "pending", true); }
             g.seats.set(seat, o("k", "h", "mid", mt[0])); g.mver++; changed();
             return o("gid", g.id, "mid", mt[0], "token", mt[1]);
         });
@@ -293,7 +309,7 @@ public final class Api {
                 Game g = c.g; String me = c.mid;
                 long v = lng(r.q("v", "0"), 0), m = lng(r.q("m", "0"), 0), cs = lng(r.q("c", "0"), 0), a = lng(r.q("a", "0"), 0), rr = lng(r.q("r", "-1"), -1);
                 boolean h = "1".equals(r.q("h", "")), pend = "1".equals(r.q("p", "")), wantState = "1".equals(r.q("s", "1"));
-                long wait = "1".equals(r.q("w", "")) ? LONGPOLL * 1000L : 0; long deadline = now() + wait;
+                long wait = "1".equals(r.q("w", "")) ? LONGPOLL * 1000L : 0; long deadline = now() + wait; long xc = lng(r.q("x", "-1"), -1);
                 Member mem = g.member(me); long n = now(); if (mem != null && n - mem.seenAt > 15000) mem.seenAt = n;
                 long hostTouch = 0; Integer seat; boolean isHost;
                 while (true) {
@@ -308,12 +324,14 @@ public final class Api {
                     isHost = g.hostMember.equals(me) && seat != null;
                     boolean ch = g.ver != v || g.mver != m || g.cseq != cs || (isHost && g.aseq > a) || (isHost != h);
                     if (!ch && pend) for (Act x : g.acts) if (x.mid.equals(me) && x.done && x.id > rr) { ch = true; break; }
+                    if (!ch && xc >= 0 && g.xseq > xc) for (Rtc x : g.rtc) if (x.to.equals(me) && x.id > xc) { ch = true; break; }
                     long left = deadline - now();
                     if (ch || left <= 0) break;
                     try { lock.wait(Math.min(left, 1000)); } catch (InterruptedException e) { break; }
                 }
                 n = now(); if (n - g.seenAt > 3600000) { g.seenAt = n; dirty = true; }
-                Map<String, Object> out = o("ver", g.ver, "mver", g.mver, "cseq", g.cseq, "aseq", g.aseq, "status", g.status, "host", isHost, "seat", seat == null ? null : (long) seat, "me", me, "hostMember", g.hostMember);
+                Map<String, Object> out = o("ver", g.ver, "mver", g.mver, "cseq", g.cseq, "aseq", g.aseq, "status", g.status, "host", isHost, "seat", seat == null ? null : (long) seat, "me", me, "hostMember", g.hostMember, "xseq", g.xseq);
+                if (xc >= 0 && g.xseq > xc) { List<Object> rl = new ArrayList<>(); for (Rtc x : g.rtc) if (x.to.equals(me) && x.id > xc && rl.size() < 200) rl.add(o("id", x.id, "from", x.from, "d", new Raw(x.data))); out.put("rtc", rl); }
                 List<Object> online = new ArrayList<>(); for (Member x : g.members) if (!x.quit && x.seenAt > n - 30000) online.add(x.id); out.put("online", online);
                 if (g.mver != m) { out.put("meta", gameMeta(g)); out.put("seats", g.seats); out.put("members", membersOut(g)); }
                 if (g.ver != v || isHost != h) {
@@ -376,6 +394,7 @@ public final class Api {
             int seat = seatArg(r); Game g = c.g; writable(g);
             if (seatOf(g.seats, c.mid) != null) throw E(409, "already_seated");
             if (!"ai".equals(sk(g.seats.get(seat)))) throw E(409, "seat_taken");
+            if (!"admin".equals(c.role) && needApproval(g, c.mid)) { addReq(g, o("k", "take", "mid", c.mid, "seat", (long) seat)); changed(); return o("ok", true, "pending", true); }
             g.seats.set(seat, o("k", "h", "mid", c.mid)); g.mver++; changed(); return o("ok", true);
         });
         R("POST", "/g/([a-z0-9]{6,16})/replace", "member", (r, c) -> {
@@ -384,8 +403,42 @@ public final class Api {
             if (!"h".equals(sk(g.seats.get(seat)))) throw E(409, "seat_ai");
             String mid = str(get(g.seats.get(seat), "mid")); Member m = g.member(mid);
             if (m != null && now() - m.seenAt < 45000) throw E(409, "player_present");
+            if (!"admin".equals(c.role) && adminOnline(g, c.mid)) { addReq(g, o("k", "replace", "mid", c.mid, "seat", (long) seat, "target", mid)); changed(); return o("ok", true, "pending", true); }
             g.seats.set(seat, aiSeat(seat + 4, null)); g.mver++; if (g.hostMember.equals(mid)) g.hostMember = "";
             changed(); return o("ok", true);
+        });
+        R("POST", "/g/([a-z0-9]{6,16})/media", "member", (r, c) -> {
+            long m = lng(r.b().get("m"), -1); if (m < 0 || m > 2) throw E(400, "bad_media");
+            c.g.member(c.mid).media = (int) m; c.g.mver++; changed(); return o("ok", true);
+        });
+        R("POST", "/g/([a-z0-9]{6,16})/rtc", "member", (r, c) -> {
+            String to = str(r.b().get("to")); Object d = r.b().get("d"); if (map(d) == null) throw E(400, "bad_rtc");
+            String data = write(d); if (data.length() > 30000) throw E(413, "rtc_too_big");
+            Member t = c.g.member(to); if (t == null || t.quit) throw E(404, "no_member");
+            Rtc x = new Rtc(); x.id = ++c.g.xseq; x.from = c.mid; x.to = to; x.data = data; x.at = now(); c.g.rtc.add(x);
+            long lim = now() - 120000; c.g.rtc.removeIf(y -> y.at < lim);
+            lock.notifyAll(); return o("id", x.id);
+        }, true);
+        R("POST", "/g/([a-z0-9]{6,16})/req", "admin", (r, c) -> {
+            String id = str(r.b().get("id")); boolean ok = truthy(r.b().get("ok")); Game g = c.g; Map<String, Object> req = null;
+            for (Object x : reqsOf(g)) if (id.equals(get(x, "id"))) req = map(x);
+            final Map<String, Object> rq = req; g.reqs.removeIf(x -> x == rq); String res = "gone";
+            if (req != null && ok) {
+                int s = (int) lng(req.get("seat"), 0); String k = str(req.get("k")), mid = str(req.get("mid"));
+                if ((k.equals("join") || k.equals("take")) && "ai".equals(sk(g.seats.get(s))) && seatOf(g.seats, mid) == null) { g.seats.set(s, o("k", "h", "mid", mid)); res = "done"; }
+                else if (k.equals("replace") && "h".equals(sk(g.seats.get(s))) && str(get(g.seats.get(s), "mid")).equals(str(req.get("target")))) { g.seats.set(s, aiSeat(s + 4, null)); if (g.hostMember.equals(str(req.get("target")))) g.hostMember = ""; res = "done"; }
+            } else if (req != null) res = "refused";
+            g.mver++; changed(); return o("ok", true, "res", res);
+        });
+        R("POST", "/g/([a-z0-9]{6,16})/look", "admin", (r, c) -> {
+            String lk = cleanLook(r.b().get("look")); if (lk == null) throw E(400, "bad_look");
+            c.g.look = lk; c.g.mver++; changed(); return o("ok", true);
+        });
+        R("GET", "/g/([a-z0-9]{6,16})/export", "admin", (r, c) -> exportGame(c.g));
+        R("GET", "/_local/links", "local", (r, c) -> {
+            Game g = game(r.q("gid", "")); List<Object> l = new ArrayList<>();
+            for (Map.Entry<String, String> e : g.tokens.entrySet()) { Member m = g.member(e.getKey()); if (m != null && !m.quit) l.add(o("mid", m.id, "name", m.name + (seatOf(g.seats, m.id) == null ? " (spectateur)" : ""), "token", e.getValue())); }
+            return o("links", l);
         });
         R("POST", "/g/([a-z0-9]{6,16})/seat", "admin", (r, c) -> {
             Map<String, Object> b = r.b(); int seat = seatArg(r); Game g = c.g; writable(g);
@@ -439,8 +492,8 @@ public final class Api {
         });
         R("POST", "/_local/sync", "local", (r, c) -> {
             Game g = game(str(r.b().get("gid")));
-            if (str(settings.get("online")).isEmpty()) throw E(409, "no_online_url");
-            if (g.sync == null || !"done".equals(g.sync.get("status"))) { g.sync = o("status", "pending", "at", now(), "online", settings.get("online")); dirty = true; networkChanged(); }
+            if (online().isEmpty()) throw E(409, "no_online_url");
+            if (g.sync == null || !"done".equals(g.sync.get("status"))) { g.sync = o("status", "pending", "at", now(), "online", online()); dirty = true; networkChanged(); }
             return syncView(g);
         });
         R("GET", "/_local/syncs", "local", (r, c) -> {
@@ -456,9 +509,12 @@ public final class Api {
     Game byCode(String code) { for (Game g : games.values()) if (code.equals(g.code)) return g; return null; }
 
     /* ================= Wi-Fi local et informations pour l'accueil ================= */
+    /** des transferts attendent encore Internet (le serveur doit rester allumé) */
+    public boolean pendingSyncs() { synchronized (lock) { for (Game g : games.values()) if (g.sync != null && !"done".equals(g.sync.get("status")) && g.deletedAt == 0) return true; } return false; }
+    String online() { String u = str(settings.get("online")); return u.isEmpty() ? onlineDefault : u; }
     Map<String, Object> info() {
         Map<String, Object> hs = platform == null ? o("on", false) : platform.hotspot();
-        return o("app", true, "port", (long) port, "ips", Net.lanIps(), "hotspot", hs, "online", str(settings.get("online")), "internet", platform != null && platform.internet());
+        return o("app", true, "port", (long) port, "ips", Net.lanIps(), "hotspot", hs, "online", online(), "internet", platform != null && platform.internet());
     }
 
     /* ================= transfert vers le site en ligne ================= */
@@ -478,13 +534,13 @@ public final class Api {
         List<Object> chat = new ArrayList<>(); for (Chat c : g.chat) chat.add(o("lid", c.mid, "t", c.text, "at", c.at));
         List<Object> views = null; if (g.state != null) { views = new ArrayList<>(); for (String v : g.views) views.add(v == null ? null : new Raw(v)); }
         return o("title", g.title, "opts", g.opts, "status", g.status, "members", mem, "seats", seats, "state", g.state == null ? null : new Raw(g.state), "views", views,
-                "pub", g.pub, "meta", metaOf(g), "back", g.back == null ? null : Json.parse(g.back), "chat", chat);
+                "pub", g.pub, "meta", metaOf(g), "back", g.back == null ? null : Json.parse(g.back), "look", g.look == null ? null : Json.parse(g.look), "chat", chat);
     }
     private void syncLoop() {
         while (alive) {
             Game todo = null; String online = null; String body = null;
             synchronized (lock) {
-                String u = str(settings.get("online"));
+                String u = online();
                 if (!u.isEmpty() && platform != null && platform.internet())
                     for (Game g : games.values()) {
                         if (g.sync == null || g.deletedAt > 0) continue; Object st = g.sync.get("status");
@@ -513,18 +569,42 @@ public final class Api {
             if (platform != null) platform.syncChanged();
         }
     }
-    static String post(String url, String body) throws Exception {
+    static String post(String url, String body) throws Exception { return http("POST", url, body, null); }
+    static String http(String method, String url, String body, String token) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(30000); c.setDoOutput(true);
-        c.setRequestProperty("Content-Type", "application/json; charset=utf-8"); c.setRequestProperty("Accept", "application/json");
-        byte[] b = body.getBytes(StandardCharsets.UTF_8); c.setFixedLengthStreamingMode(b.length);
-        try (OutputStream os = c.getOutputStream()) { os.write(b); }
+        c.setRequestMethod(method); c.setConnectTimeout(15000); c.setReadTimeout(30000);
+        c.setRequestProperty("Accept", "application/json"); if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
+        if (body != null) {
+            c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            byte[] b = body.getBytes(StandardCharsets.UTF_8); c.setFixedLengthStreamingMode(b.length);
+            try (OutputStream os = c.getOutputStream()) { os.write(b); }
+        }
         int code = c.getResponseCode(); InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
         String txt = is == null ? "" : readAll(is);
         if (code != 200) { Object e = null; try { e = get(Json.parse(txt), "error"); } catch (Exception x) {} throw new Exception("le site a répondu " + code + (e != null ? " (" + e + ")" : "")); }
         return txt;
     }
     static String readAll(InputStream is) throws java.io.IOException { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] buf = new byte[16384]; int n; while ((n = is.read(buf)) > 0) o.write(buf, 0, n); is.close(); return new String(o.toByteArray(), StandardCharsets.UTF_8); }
+
+    /** Partie du site emportée sur ce téléphone : export (jeton de l'organisateur), import local, puis le site renvoie chacun vers le Wi-Fi local. */
+    public Map<String, Object> fromOnline(String online, String ogid, String omid, String token) throws Exception {
+        online = online.replaceAll("/+$", "");
+        Map<String, Object> ex = map(Json.parse(http("GET", online + "/api/v1/g/" + ogid + "/export", null, token)));
+        if (ex == null) throw new Exception("réponse inattendue du site");
+        Map<String, Object> res; synchronized (lock) { res = importGame(ex); }
+        String lgid = str(res.get("gid")), lmid = null, ltok = null; List<Object> ips = Net.lanIps();
+        String base = ips.isEmpty() ? null : "http://" + ips.get(0) + ":" + port; Map<String, Object> links = new LinkedHashMap<>();
+        for (Object x : list(res.get("members"))) {
+            String lid = str(get(x, "lid")), mid = str(get(x, "mid")), tk = str(get(x, "token"));
+            if (lid.equals(omid)) { lmid = mid; ltok = tk; }
+            if (base != null) links.put(lid, base + "/#/c/" + lgid + "/" + mid + "/" + tk);
+        }
+        try { http("POST", online + "/api/v1/g/" + ogid + "/moved", write(o("links", links)), token); }
+        catch (Exception e) { synchronized (lock) { games.remove(lgid); changed(); } throw e; }
+        if (lmid == null) throw new Exception("joueur introuvable");
+        synchronized (lock) { Game g = games.get(lgid); if (g != null) g.status = str(ex.get("status")).equals("lobby") ? "lobby" : "play"; changed(); }
+        return o("gid", lgid, "mid", lmid, "token", ltok);
+    }
 
     /* ================= sauvegarde ================= */
     void save() {
@@ -533,13 +613,13 @@ public final class Api {
             dirty = false; List<Object> gs = new ArrayList<>(); long cutoff = now() - 365L * 86400000;
             for (Game g : games.values()) {
                 if (g.seenAt < cutoff && g.createdAt < cutoff) continue;
-                List<Object> mem = new ArrayList<>(); for (Member m : g.members) mem.add(o("id", m.id, "name", m.name, "av", m.av, "role", m.role, "joinedAt", m.joinedAt, "seenAt", m.seenAt, "archived", m.archived, "quit", m.quit));
+                List<Object> mem = new ArrayList<>(); for (Member m : g.members) mem.add(o("id", m.id, "name", m.name, "av", m.av, "role", m.role, "joinedAt", m.joinedAt, "seenAt", m.seenAt, "archived", m.archived, "quit", m.quit, "media", (long) m.media));
                 List<Object> acts = new ArrayList<>(); for (Act x : g.acts) if (!x.done || x.id > g.aseq - 60) acts.add(o("id", x.id, "mid", x.mid, "seat", (long) x.seat, "role", x.role, "data", x.data, "res", x.res, "at", x.at, "done", x.done));
                 List<Object> chat = new ArrayList<>(); for (Chat c : g.chat) chat.add(o("id", c.id, "mid", c.mid, "text", c.text, "at", c.at));
                 List<Object> views = new ArrayList<>(); for (String v : g.views) views.add(v);
                 gs.add(o("id", g.id, "code", g.code, "title", g.title, "status", g.status, "creator", g.creator, "hostMember", g.hostMember, "state", g.state, "back", g.back,
                         "opts", g.opts, "pub", g.pub, "meta", g.meta, "seats", g.seats, "ver", g.ver, "mver", g.mver, "cseq", g.cseq, "aseq", g.aseq, "hostSeen", g.hostSeen,
-                        "createdAt", g.createdAt, "seenAt", g.seenAt, "deletedAt", g.deletedAt, "views", views, "members", mem, "acts", acts, "chat", chat, "sync", g.sync));
+                        "createdAt", g.createdAt, "seenAt", g.seenAt, "deletedAt", g.deletedAt, "views", views, "members", mem, "acts", acts, "chat", chat, "sync", g.sync, "look", g.look, "reqs", g.reqs, "tokens", g.tokens));
             }
             Map<String, Object> ses = new LinkedHashMap<>(); for (Map.Entry<String, String[]> e : sessions.entrySet()) ses.put(e.getKey(), a(e.getValue()[0], e.getValue()[1]));
             txt = write(o("v", 1L, "settings", settings, "games", gs, "sessions", ses));
@@ -564,9 +644,11 @@ public final class Api {
                 g.ver = lng(x.get("ver"), 1); g.mver = lng(x.get("mver"), 1); g.cseq = lng(x.get("cseq"), 0); g.aseq = lng(x.get("aseq"), 0); g.hostSeen = lng(x.get("hostSeen"), 0);
                 g.createdAt = lng(x.get("createdAt"), 0); g.seenAt = lng(x.get("seenAt"), 0); g.deletedAt = lng(x.get("deletedAt"), 0);
                 List<Object> vs = list(x.get("views")); if (vs != null) for (int k = 0; k < 4 && k < vs.size(); k++) g.views[k] = (String) vs.get(k);
-                for (Object mo : list(x.get("members"))) { Map<String, Object> y = map(mo); Member m = new Member(); m.id = str(y.get("id")); m.name = str(y.get("name")); m.av = str(y.get("av")); m.role = str(y.get("role")); m.joinedAt = lng(y.get("joinedAt"), 0); m.seenAt = lng(y.get("seenAt"), 0); m.archived = truthy(y.get("archived")); m.quit = truthy(y.get("quit")); g.members.add(m); }
+                for (Object mo : list(x.get("members"))) { Map<String, Object> y = map(mo); Member m = new Member(); m.id = str(y.get("id")); m.name = str(y.get("name")); m.av = str(y.get("av")); m.role = str(y.get("role")); m.joinedAt = lng(y.get("joinedAt"), 0); m.seenAt = lng(y.get("seenAt"), 0); m.archived = truthy(y.get("archived")); m.quit = truthy(y.get("quit")); m.media = 0; g.members.add(m); }
                 for (Object ao : list(x.get("acts"))) { Map<String, Object> y = map(ao); Act z = new Act(); z.id = lng(y.get("id"), 0); z.mid = str(y.get("mid")); z.seat = (int) lng(y.get("seat"), 0); z.role = str(y.get("role")); z.data = str(y.get("data")); z.res = (String) y.get("res"); z.at = lng(y.get("at"), 0); z.done = truthy(y.get("done")); g.acts.add(z); }
                 for (Object co : list(x.get("chat"))) { Map<String, Object> y = map(co); Chat z = new Chat(); z.id = lng(y.get("id"), 0); z.mid = str(y.get("mid")); z.text = str(y.get("text")); z.at = lng(y.get("at"), 0); g.chat.add(z); }
+                g.look = (String) x.get("look"); List<Object> rq = list(x.get("reqs")); if (rq != null) g.reqs.addAll(rq);
+                Map<String, Object> tk = map(x.get("tokens")); if (tk != null) for (Map.Entry<String, Object> e : tk.entrySet()) g.tokens.put(e.getKey(), str(e.getValue()));
                 g.sync = map(x.get("sync")); if (g.sync != null && "sending".equals(g.sync.get("status"))) g.sync.put("status", "pending");
                 games.put(g.id, g);
             }
@@ -597,7 +679,8 @@ public final class Api {
         Map<String, Object> mi = map(b.get("meta")); List<Object> w = mi == null ? null : list(mi.get("wins"));
         g.meta = o("match", Math.max(1, mi == null ? 1 : lng(mi.get("match"), 1)), "wins", a(w == null || w.size() < 1 ? 0L : lng(w.get(0), 0), w == null || w.size() < 2 ? 0L : lng(w.get(1), 0)));
         g.pub = cleanPub(b.get("pub")); g.status = "lobby".equals(b.get("status")) ? "lobby" : "play"; g.state = st == null ? null : write(st);
-        g.creator = creator == null ? "" : creator; g.createdAt = g.seenAt = now(); g.back = cleanBack(b.get("back"));
+        g.creator = creator == null ? "" : creator; g.createdAt = g.seenAt = now(); g.back = cleanBack(b.get("back")); g.look = cleanLook(b.get("look"));
+        for (Object x : out) g.tokens.put(str(get(x, "mid")), str(get(x, "token")));
         List<Object> views = list(b.get("views")); if (views != null && views.size() == 4 && st != null) for (int k = 0; k < 4; k++) if (map(views.get(k)) != null) g.views[k] = write(views.get(k));
         List<Object> chat = list(b.get("chat"));
         if (chat != null) for (int k = Math.max(0, chat.size() - 200); k < chat.size(); k++) { Object x = chat.get(k); String lid = str(get(x, "lid")); if (!idmap.containsKey(lid)) continue; String t = slice(jtrim(str(get(x, "t"))), 300); if (t.isEmpty()) continue; Chat c = new Chat(); c.id = ++g.cseq; c.mid = idmap.get(lid); c.text = t; c.at = lng(get(x, "at"), now()); g.chat.add(c); }

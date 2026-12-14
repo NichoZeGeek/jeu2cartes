@@ -75,7 +75,7 @@ public final class ServerService extends Service {
             @Override public boolean internet() { return hasInternet(ServerService.this); }
             @Override public Map<String, Object> hotspot() { return Hotspot.info(); }
             @Override public void syncChanged() { Listener l = listener; if (l != null) l.changed(); }
-        });
+        }, BuildConfig.ONLINE_URL);
         WebServer.Assets assets = path -> { try { return am.open("www/" + path); } catch (FileNotFoundException e) { return null; } };
         for (int p = 8080; p <= 8090; p++) {
             WebServer w = new WebServer(a, assets, p);

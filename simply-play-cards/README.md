@@ -10,9 +10,16 @@ Deux versions du même jeu, avec les mêmes écrans :
 L'APK prête à installer se trouve dans les **Releases** du dépôt (`spc-apk-v…`). Elle est recompilée automatiquement par GitHub Actions
 (`.github/workflows/simply-play-cards-apk.yml`) à chaque changement dans `simply-play-cards/`.
 
+## Les deux modes de l'appli
+
+- **Mode en ligne** : l'appli affiche le site (`https://simply-play-cards.letusgeek.com`, réglé dans `android/app/build.gradle`), toujours à jour.
+- **Mode sans Internet** : le téléphone sert le jeu lui-même, sur son Wi-Fi local.
+
+On passe de l'un à l'autre par le bouton en haut de l'accueil. Sans Internet au démarrage, l'appli s'ouvre en mode sans Internet.
+
 ## Jouer sans Internet
 
-1. **Le téléphone hôte (Android)** installe l'APK et l'ouvre. L'accueil affiche « Mode sans Internet ».
+1. **Le téléphone hôte (Android)** installe l'APK et passe en mode sans Internet.
 2. Il touche **« Créer le Wi-Fi local »** : un QR code du Wi-Fi s'affiche (nom et mot de passe). Si le téléphone refuse,
    « Point d'accès du téléphone… » ouvre le partage de connexion habituel, qui marche aussi.
 3. Les autres joueurs **scannent le QR du Wi-Fi**, puis le **QR d'invitation** de la partie (icône en haut à droite d'une partie).
@@ -20,10 +27,10 @@ L'APK prête à installer se trouve dans les **Releases** du dépôt (`spc-apk-v
 4. On joue comme sur le site : IA, annulation, discussion, revanche… Le téléphone hôte garde le serveur allumé même écran éteint
    (notification « Ce téléphone sert la partie », bouton « Arrêter »).
 
-## Synchroniser quand Internet revient
+## Passer une partie d'un mode à l'autre
 
-- Accueil › « Synchronisation en ligne » : indiquer une fois l'adresse du site (version web, **1.4 ou plus récente**).
-- Dans une partie › Joueurs › **« Transférer la partie en ligne »**, à tout moment, même sans réseau : la demande attend.
+- **Du site vers le téléphone** (avant de prendre l'avion) : dans l'appli en mode en ligne, partie › Joueurs › **« Emporter la partie sans Internet »**. La partie continue sur le téléphone ; les autres joueurs voient un message et, sur le Wi-Fi du téléphone, scannent leur QR code (Joueurs › « Liens des joueurs (Wi-Fi) »).
+- **Du téléphone vers le site** : partie › Joueurs › **« Transférer la partie en ligne »**, à tout moment, même sans réseau : la demande attend.
 - Dès qu'Internet est disponible, l'appli envoie la partie (joueurs, scores, manche en cours, discussion) au site.
   La partie locale s'arrête et **chaque joueur reçoit son lien personnel** (QR code, copier, envoyer) pour continuer en ligne,
   chacun chez soi. Les invités encore connectés au Wi-Fi local voient directement leur lien.
@@ -34,14 +41,15 @@ L'APK prête à installer se trouve dans les **Releases** du dépôt (`spc-apk-v
 - Les écrans de l'appli sont **exactement ceux de `web/`**, copiés dans l'APK à la compilation.
 - `android/app/src/main/java/fr/simplyplaycards/server/` : petit serveur HTTP en Java qui reprend **la même API que `web/api/index.php`**
   (parties en mémoire, sauvegardées dans un fichier du téléphone ; attente longue avec réveil immédiat).
-  Les routes `/api/v1/_local/…` (réservées au téléphone hôte) gèrent le Wi-Fi local et la file des transferts.
+  Les routes `/api/v1/_local/…` (réservées au téléphone hôte) gèrent le Wi-Fi local, la file des transferts et les liens des joueurs.
+- Audio/vidéo : WebRTC en connexion directe (pas de serveur relais). Sur le Wi-Fi local, les navigateurs des invités n'ont pas le droit d'utiliser le micro (page non sécurisée) : ils entendent et voient seulement le téléphone hôte.
 - `android/app/src/main/java/fr/simplyplaycards/app/` : l'appli (navigateur intégré, service au premier plan, Wi-Fi local
   `LocalOnlyHotspot`, partage, impression, enregistrement d'images). Aucune bibliothèque externe.
 - Essai sur ordinateur, sans Android :
   ```bash
   cd simply-play-cards/android
   javac -d /tmp/spc app/src/main/java/fr/simplyplaycards/server/*.java devserver/DevMain.java
-  java -cp /tmp/spc DevMain ../web 8098 /tmp/parties.json     # http://127.0.0.1:8098
+  java -cp /tmp/spc DevMain ../web 8098 /tmp/parties.json https://mon-site   # http://127.0.0.1:8098
   touch /tmp/parties.json.internet                            # simule le retour d'Internet
   ```
 

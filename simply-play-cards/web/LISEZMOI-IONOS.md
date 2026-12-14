@@ -35,6 +35,16 @@ Activez le certificat SSL (HTTPS) : il est nécessaire pour installer l'appli su
 ## Mises à jour
 Renvoyez les fichiers modifiés **sauf `api/config.php` et `api/acct_key.php`**. La base est mise à jour toute seule au premier appel.
 
+### 1.5 (14 décembre 2026)
+- Coinche à tout moment des enchères, dès qu'un adversaire tient la plus haute enchère, avec le bouton « Tu coinches ? » (poing) et l'animation du poing qui tape sur la table (aussi pour la surcoinche).
+- Discussion sur le plateau : bandeau en bas du jeu, à déplier, et bulles près des joueurs ; réglable dans l'onglet Discussion.
+- Audio et vidéo entre joueurs (WebRTC, connexion directe, sans serveur relais) : à activer dans l'onglet Discussion.
+- Correction : les champs de texte ne s'effacent plus pendant la saisie.
+- Tapis, tableau des scores et dos des cartes choisis par l'organisateur : appliqués chez tous les joueurs (chacun peut garder son propre style).
+- Un nouveau joueur qui veut prendre la place d'une IA, ou le remplacement d'un joueur absent par une IA : l'organisateur reçoit une demande à accepter. Si un joueur ne répond plus depuis une minute, l'organisateur se voit proposer de le remplacer.
+- Appli Android : une partie du site peut être emportée sur le téléphone (route `/export`, puis `/moved`).
+- La base se met à jour toute seule (schéma 1.5) au premier appel. Envoyer tout le contenu du zip par-dessus l'existant, `.htaccess` compris (`api/config.php` n'est pas dans le zip).
+
 ### 1.4 (13 décembre 2026)
 - Nouvelle route `POST /api/v1/import` : reçoit une partie jouée sans Internet avec l'appli Android (joueurs, scores, manche en cours, discussion). Chaque joueur reçoit un nouveau lien personnel pour continuer en ligne.
 - Accueil, liens et partage adaptés à l'appli (mode sans Internet). Rien à changer dans `api/config.php`.

@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.location.LocationManager;
 import android.net.Uri;
@@ -20,28 +21,43 @@ import android.provider.Settings;
 import android.util.Base64;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
-import java.io.OutputStream;
+import org.json.JSONObject;
 
-/** L'appli : un navigateur intégré sur le jeu servi par ce téléphone (http://127.0.0.1:8080). */
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import fr.simplyplaycards.server.Api;
+
+/**
+ * L'appli a deux modes :
+ *  - en ligne : le site Simply Play Cards (toujours à jour), comme dans un navigateur ;
+ *  - sans Internet : le jeu servi par ce téléphone (http://127.0.0.1:8080), qui peut créer un Wi-Fi local.
+ */
 public final class MainActivity extends Activity {
+    static final String ONLINE = BuildConfig.ONLINE_URL;
     private WebView web; private final Handler ui = new Handler(Looper.getMainLooper());
-    private ValueCallback<Uri[]> fileCb; private boolean wantHotspot;
-    private static final int REQ_FILE = 7, REQ_PERM_HS = 8, REQ_NOTIF = 9;
+    private ValueCallback<Uri[]> fileCb; private boolean wantHotspot; private PermissionRequest pendingPerm;
+    private String mode; private SharedPreferences prefs;
+    private static final int REQ_FILE = 7, REQ_PERM_HS = 8, REQ_NOTIF = 9, REQ_MEDIA = 10;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        prefs = getSharedPreferences("spc", MODE_PRIVATE);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
-        startForegroundService(new Intent(this, ServerService.class));
 
         web = new WebView(this);
         WebSettings s = web.getSettings();
@@ -52,8 +68,14 @@ public final class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl(); String h = u.getHost();
-                if ("127.0.0.1".equals(h) || "localhost".equals(h)) return false;
+                if ("127.0.0.1".equals(h) || "localhost".equals(h) || Uri.parse(ONLINE).getHost().equals(h)) return false;
                 openExternal(u.toString()); return true;
+            }
+            @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                if (r.isForMainFrame() && "web".equals(mode)) ui.post(() -> {
+                    Toast.makeText(MainActivity.this, "Pas d’accès au site : passage en mode sans Internet.", Toast.LENGTH_LONG).show();
+                    setMode("local", null);
+                });
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -62,20 +84,48 @@ public final class MainActivity extends Activity {
                 try { startActivityForResult(p.createIntent(), REQ_FILE); } catch (ActivityNotFoundException e) { fileCb = null; return false; }
                 return true;
             }
+            /* micro et caméra pour l'audio/vidéo entre joueurs */
+            @Override public void onPermissionRequest(PermissionRequest req) {
+                ui.post(() -> {
+                    List<String> need = new ArrayList<>();
+                    for (String r : req.getResources()) {
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.RECORD_AUDIO);
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.CAMERA);
+                    }
+                    if (need.isEmpty()) { req.grant(req.getResources()); return; }
+                    if (pendingPerm != null) pendingPerm.deny(); pendingPerm = req;
+                    requestPermissions(need.toArray(new String[0]), REQ_MEDIA);
+                });
+            }
         });
         setContentView(web);
         ServerService.listener = () -> ui.post(() -> {
-            if (ServerService.port == 0) { finish(); return; }
+            if ("local".equals(mode) && ServerService.port == 0) { if (ServerService.hasInternet(this)) setMode("web", null); else finish(); return; }
             web.evaluateJavascript("window.SPC_onNet&&window.SPC_onNet()", null);
         });
-        load(0);
+        String m = prefs.getString("mode", null);
+        if (m == null) m = ServerService.hasInternet(this) ? "web" : "local";
+        if ("web".equals(m) && !ServerService.hasInternet(this)) m = "local";
+        setMode(m, null);
     }
-    /* le serveur démarre dans le service : on attend son port */
-    private void load(int tries) {
+
+    /** change de mode ; path = adresse à ouvrir dans ce mode (ex. lien de connexion) */
+    void setMode(String m, String path) {
+        mode = m; prefs.edit().putString("mode", m).apply();
+        if ("local".equals(m)) {
+            startForegroundService(new Intent(this, ServerService.class));
+            loadLocal(path == null ? "/" : path, 0);
+        } else {
+            Api a = ServerService.api;
+            if (a != null && !a.pendingSyncs()) stopService(new Intent(this, ServerService.class));
+            web.loadUrl(path != null && path.startsWith("http") ? path : ONLINE + (path == null ? "/" : path));
+        }
+    }
+    private void loadLocal(String path, int tries) {
         int p = ServerService.port;
-        if (p > 0) { if (web.getUrl() == null) web.loadUrl("http://127.0.0.1:" + p + "/"); return; }
-        if (tries > 50) { Toast.makeText(this, "Le serveur du jeu n’a pas pu démarrer.", Toast.LENGTH_LONG).show(); return; }
-        ui.postDelayed(() -> load(tries + 1), 100);
+        if (p > 0) { web.loadUrl("http://127.0.0.1:" + p + path); return; }
+        if (tries > 60) { Toast.makeText(this, "Le serveur du jeu n’a pas pu démarrer.", Toast.LENGTH_LONG).show(); return; }
+        ui.postDelayed(() -> loadLocal(path, tries + 1), 100);
     }
 
     @Override public void onBackPressed() { if (web != null && web.canGoBack()) web.goBack(); else moveTaskToBack(true); }
@@ -90,12 +140,23 @@ public final class MainActivity extends Activity {
             boolean ok = res.length > 0; for (int r : res) ok &= r == PackageManager.PERMISSION_GRANTED;
             if (ok && wantHotspot) startHotspot();
             else { Hotspot.setErr("Autorisation refusée : sans elle, le téléphone ne peut pas créer de Wi-Fi local. Tu peux utiliser le point d’accès du téléphone."); notifyWeb(); }
+        } else if (req == REQ_MEDIA && pendingPerm != null) {
+            List<String> ok = new ArrayList<>();
+            for (String r : pendingPerm.getResources()) {
+                if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) ok.add(r);
+                if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) ok.add(r);
+            }
+            if (ok.isEmpty()) pendingPerm.deny(); else pendingPerm.grant(ok.toArray(new String[0]));
+            pendingPerm = null;
         }
     }
 
     private void notifyWeb() { ui.post(() -> web.evaluateJavascript("window.SPC_onNet&&window.SPC_onNet()", null)); }
+    private void jsToast(String t) { ui.post(() -> web.evaluateJavascript("import('/js/util.js').then(m=>m.toast(" + JSONObject.quote(t) + ",5000)).catch(()=>{})", null)); }
     private void openExternal(String url) {
-        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception e) { Toast.makeText(this, url, Toast.LENGTH_LONG).show(); }
+        Uri u = Uri.parse(url);
+        if (u.getHost() != null && u.getHost().equals(Uri.parse(ONLINE).getHost())) { setMode("web", url); return; }   // le site : dans l'appli
+        try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { Toast.makeText(this, url, Toast.LENGTH_LONG).show(); }
     }
     private void startHotspot() {
         String[] need = Build.VERSION.SDK_INT >= 33 ? new String[]{Manifest.permission.NEARBY_WIFI_DEVICES} : new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION};
@@ -107,10 +168,29 @@ public final class MainActivity extends Activity {
         }
         Hotspot.start(this, this::notifyWeb);
     }
+    /* partie du site emportée sur ce téléphone */
+    private void toLocal(String json) {
+        final String gid, mid, token;
+        try { JSONObject o = new JSONObject(json); gid = o.getString("gid"); mid = o.getString("mid"); token = o.getString("token"); }
+        catch (Exception e) { jsToast("Demande invalide."); return; }
+        startForegroundService(new Intent(this, ServerService.class));
+        new Thread(() -> {
+            try {
+                for (int i = 0; i < 80 && ServerService.api == null; i++) Thread.sleep(100);
+                Api a = ServerService.api; if (a == null) throw new Exception("le serveur du téléphone n’a pas démarré");
+                Map<String, Object> r = a.fromOnline(ONLINE, gid, mid, token);
+                ui.post(() -> { Toast.makeText(this, "Partie emportée : crée le Wi-Fi local pour les autres joueurs.", Toast.LENGTH_LONG).show();
+                    setMode("local", "/#/c/" + r.get("gid") + "/" + r.get("mid") + "/" + r.get("token")); });
+            } catch (Exception e) { jsToast("Transfert impossible : " + e.getMessage()); }
+        }, "spc-tolocal").start();
+    }
 
     /** Fonctions appelées par la page (window.SPCApp). */
     final class Bridge {
         @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
+        @JavascriptInterface public String mode() { return mode; }
+        @JavascriptInterface public void setMode(String m) { ui.post(() -> MainActivity.this.setMode("local".equals(m) ? "local" : "web", null)); }
+        @JavascriptInterface public void toLocal(String json) { ui.post(() -> MainActivity.this.toLocal(json)); }
         @JavascriptInterface public void share(String title, String text, String url) {
             ui.post(() -> {
                 Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, (text == null || text.isEmpty() ? "" : text + "\n") + url);
