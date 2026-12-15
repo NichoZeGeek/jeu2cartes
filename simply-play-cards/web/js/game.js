@@ -2,7 +2,9 @@
 // L'hôte est un joueur humain élu par le serveur ; il applique les actions de tous (moteur belote.js), fait jouer les IA
 // et publie l'état complet + une vue filtrée par place. Les autres ne reçoivent que leur vue (ils ne voient jamais les mains adverses).
 import { $, $$, sleep, RN, clamp, esc, BACKS, cardHTML, sOf, isRed, SYM, VS, SUITS, SUITN, suitH, bidH, bidT, mult, avHTML, backCSS, toast, sheet, closeSheet, sheetOpen, ask, buzz, snap, icon, IC } from './util.js';
-import { P, saveP, api, errMsg, myName, myAv, profBack, entry, addGame, dropGame, saveGL } from './store.js';
+import { P, saveP, api, errMsg, myName, myAv, profBack, entry, addGame, dropGame, saveGL, quickMsgs, QUICK0, GL as GLs0 } from './store.js';
+const GLs = () => GLs0;
+import { lineChart, pieChart } from './charts.js';
 import { OFF, base, copyText, shareText, doPrint, askSync, syncStatus, showSync, movedSheet, localLinks } from './offline.js';
 import { qrSvg, qrCanvas } from './qr.js';
 import { slam, fistSVG } from './fx.js';
@@ -69,7 +71,7 @@ function onSync(g, r) {
   if (r.xseq != null) { if (r.rtc && g.voice) for (const x of r.rtc) g.voice.signal(x.from, x.d); g.rtcX = r.xseq; }
   if (r.meta) { M.meta = r.meta; M.seats = r.seats; M.members = r.members; M.mver = r.mver; const e = entry(g.gid); if (e && e.title !== r.meta.title) addGame({ gid: g.gid, title: r.meta.title }); applyBack(); applyLook(); reqsR(); voiceSync(); if (!g.vAuto) { g.vAuto = 1; const e2 = entry(g.gid); if (e2 && e2.voice) setTimeout(() => { if (G === g && !(g.voice && g.voice.on)) voiceJoin(e2.voice === 'v'); }, 300); else { const me = M.members.find(x => x.id === r.me); if (me && me.media > 0) api('POST', `/g/${g.gid}/media`, { m: 0 }, g.e.token).catch(() => {}); } } }
   if (r.online) { let ch = false; for (const m of M.members) { const on = r.online.includes(m.id); if (m.online !== on) { m.online = on; ch = true; } } if (ch && G.tab === 'joueurs') tabR(); if (ch) voiceSync(); absentCheck(); }
-  if (r.chat) { for (const c of r.chat) if (!g.chat.some(x => x.id === c.id)) { g.chat.push(c); if (c.mid !== M.me && g.tab !== 'disc' && !(g.tab === 'jeu' && g.chatOpen)) g.unread++; if (c.mid !== M.me && chatOn()) bubble(seatOfMember(c.mid), c.t.length > 40 ? c.t.slice(0, 38) + '…' : c.t, false, true); } M.cseq = r.cseq; chatR(); }
+  if (r.chat) { for (const c of r.chat) if (!g.chat.some(x => x.id === c.id)) { g.chat.push(c); if (c.mid !== M.me && g.tab !== 'disc' && !(g.tab === 'jeu' && g.chatOpen)) g.unread++; if (c.mid !== M.me && !g.first) notifyMsg(c); if (c.mid !== M.me && chatOn() && bubOn()) bubble(seatOfMember(c.mid), c.t.length > 40 ? c.t.slice(0, 38) + '…' : c.t, false, true); } M.cseq = r.cseq; chatR(); }
   else if (r.cseq === M.cseq) M.cseq = r.cseq;
   if (r.res) for (const x of r.res) { const a = g.pend.get(x.id); g.pend.delete(x.id); M.rseq = Math.max(M.rseq, x.id); if (x.res && x.res.err) actionError(x.res, a); }
   if ('pub' in r) M.pub = r.pub;
@@ -125,7 +127,7 @@ function hostActs(acts) {
   const H = G.H; let changed = false;
   for (const x of acts) {
     if (x.id <= H.lastAct || H.applied.has(x.id)) continue; H.applied.add(x.id); H.lastAct = Math.max(H.lastAct, x.id);
-    const r = hostApply(x.seat, x.d || {}); H.doneBuf.push({ id: x.id, res: r.err ? { err: r.err, confirm: !!r.confirm } : null }); if (!r.err) changed = true;
+    const r = x.d && x.d.t === 'fix' ? hostFix(x.role === 'admin', x.d.op) : hostApply(x.seat, x.d || {}); H.doneBuf.push({ id: x.id, res: r.err ? { err: r.err, confirm: !!r.confirm } : null }); if (!r.err) changed = true;
   }
   if (changed) push(); else if (H.doneBuf.length) { const done = H.doneBuf.splice(0); api('POST', `/g/${G.gid}/ack`, { done }, G.e.token).catch(() => {}); }
 }
@@ -164,8 +166,11 @@ async function hostRun() {
 }
 
 /* ================= actions du joueur ================= */
+function uniqTitle(t) { const used = new Set(GLs().filter(x => x.gid !== G.gid).map(x => (x.title || '').toLowerCase())); if (!used.has(t.toLowerCase())) return t; const b0 = t.replace(/\s+\d+$/, ''); let n = 2; while (used.has(`${b0} ${n}`.toLowerCase())) n++; return `${b0} ${n}`; }
+function hostFix(adm, op) { const H = G.H; if (!adm) return { err: 'Réservé à l’organisateur.' }; const r = BEL.fix(H.st, op); if (!r.err) { H.undo = null; if (mySeat() >= 0) { setView(viewFor(mySeat())); setTimeout(render, 0); } } return r; }
 export function act(a) {
   if (!G) return false;
+  if (G.H && a.t === 'fix') { const r = hostFix(isAdmin(), a.op); if (r.err) toast(r.err); else { push(); render(); } return !r.err; }
   if (G.H) {
     const r = hostApply(mySeat(), a);
     if (r.confirm) { confirmIllegal(r.err, () => act(Object.assign({}, a, { force: true }))); return false; }
@@ -188,7 +193,7 @@ function setView(v) {
   const resync = !g.V || v.epoch !== g.epoch || v.seq < g.seen;
   if (resync && g.V && v.lastUndo && v.lastUndo.epoch === v.epoch) toast(`${nameOf(v.lastUndo.p)} a annulé son dernier coup`);
   if (g.tAct) { g.lats.push(performance.now() - g.tAct); g.lats = g.lats.slice(-8); g.tAct = 0; }
-  g.V = v; g.posting = 0;
+  g.V = v; g.posting = 0; notifyTurn(v);
   if (resync) g.opt = null;
   if (resync) { g.epoch = v.epoch; g.seen = v.seq; syncD(); $('#trick') && ($('#trick').innerHTML = ''); return; }
   anim();
@@ -251,14 +256,14 @@ function renderShell() {
     <div id=ctl></div><button id=fistb hidden type=button></button><div id=shade></div><div id=hand></div><div id=exphead><b>Ta main</b><span>Touche une carte pour la choisir · glisse vers le bas pour refermer</span></div>
     <button class=fab id=undob data-a="undo" aria-label="Annuler mon dernier coup" hidden>${icon(IC.undo)}<span>Annuler</span></button><div id=gest></div>
     <div id=chatbar hidden><button class=cbt data-a="chatopen" aria-label="Ouvrir la discussion">${icon(IC.chat, 18)}<span class=cbl></span><i class=bdg hidden></i></button><button class=cbv data-a="voice" aria-label="Audio" hidden></button></div>
-    <div id=chatd hidden><div class=cdh><b>Discussion</b><button class=ic data-a="chatclose" aria-label="Refermer la discussion">${icon(IC.down, 22)}</button></div><div class="msgs cmsgs"></div><div class=cmp><div class=qk>${QUICK.map(q => `<button data-a="quick" data-v="${q}">${q}</button>`).join('')}</div><div class=row><label for=msgin2 class=sr>Message</label><input type=text id=msgin2 maxlength="300" placeholder="Écrire à la table…" enterkeyhint="send"><button class=send data-a="send" data-k="msgin2" aria-label="Envoyer">${icon(IC.send, 20)}</button></div></div></div></div>
-   <div id=vscores class=tabv hidden></div><div id=vjoueurs class=tabv hidden></div><div id=vdisc class=tabv hidden></div><nav class=bn id=bn aria-label="Menu de la partie"></nav><div id=gpop hidden></div>`;
+    <div id=chatd hidden><div class=cdh><b>Discussion</b><button class=ic data-a="chatclose" aria-label="Refermer la discussion">${icon(IC.down, 22)}</button></div><div class="msgs cmsgs"></div><div class=cmp><div class=qk>${qkH()}</div><div class=row><label for=msgin2 class=sr>Message</label><input type=text id=msgin2 maxlength="300" placeholder="Écrire à la table…" enterkeyhint="send"><button class=send data-a="send" data-k="msgin2" aria-label="Envoyer">${icon(IC.send, 20)}</button></div></div></div></div>
+   <div id=vscores class=tabv hidden></div><div id=vjoueurs class=tabv hidden></div><div id=vdisc class=tabv hidden></div><div id=vparams class=tabv hidden></div><nav class=bn id=bn aria-label="Menu de la partie"></nav><div id=gpop hidden></div>`;
   $('#msgin2').addEventListener('keydown', e => { if (e.key === 'Enter') sendMsg($('#msgin2').value, 'msgin2'); });
   $('#vjeu').addEventListener('pointerdown', down);
   applyBack();
 }
 export function showTab() {
-  if (!G) return; for (const k of ['jeu', 'scores', 'joueurs', 'disc']) $('#v' + k).hidden = G.tab !== k;
+  if (!G) return; for (const k of ['jeu', 'scores', 'joueurs', 'disc', 'params']) $('#v' + k).hidden = G.tab !== k; if (G.tab !== 'disc') vgridClose();
   if (G.tab === 'disc') G.unread = 0; chatR();
   if (G.tab === 'jeu') { $('#trick').innerHTML = ''; syncD(); paint(); requestAnimationFrame(() => layout(false)); } else tabR();
   tabsR();
@@ -272,7 +277,7 @@ function header() {
   $('#gsc').innerHTML = `<span>Nous ${sc[me] || 0}</span><span>Eux ${sc[1 - me] || 0}</span>`;
 }
 function tabsR() {
-  const T = [['jeu', 'Jeu', IC.cards], ['scores', 'Scores', IC.scores], ['joueurs', 'Joueurs', IC.users], ['disc', 'Discussion', IC.chat]];
+  const T = [['jeu', 'Jeu', IC.cards], ['scores', 'Scores', IC.scores], ['joueurs', 'Joueurs', IC.users], ['disc', 'Discussion', IC.chat], ['params', 'Réglages', IC.gear]];
   $('#bn').innerHTML = T.map(([k, l, ic]) => `<button class="${G.tab === k ? 'on' : ''}" data-a="tab" data-k="${k}">${icon(ic, 24)}<span>${l}</span>${k === 'disc' && G.unread && G.tab !== 'disc' ? `<i class=bdg>${G.unread}</i>` : ''}${k === 'joueurs' && G.M.status === 'lobby' ? '<i class="bdg dot"></i>' : ''}</button>`).join('');
 }
 
@@ -579,41 +584,135 @@ export function endSheet() {
 
 /* ================= onglets Scores, Joueurs, Discussion ================= */
 export function tabR() {
-  if (!G) return; const v = G.V, M = G.M, me = team(mySeat());
-  if (G.tab === 'scores') {
-    const sc = v ? v.scores : (M.pub && M.pub.scores) || [0, 0], tot = v ? v.opts.target : (M.meta ? M.meta.opts.target : 1000), pc = x => Math.min(100, Math.round(x / tot * 100)), wins = M.meta ? M.meta.wins : [0, 0];
-    const nm2 = t => [0, 1, 2, 3].filter(p => team(p) === t).map(nameOf).map(esc).join(' & ');
-    const hist = v ? v.hist : [];
-    setHTML($('#vscores'), `<div class="pad sc-${esc(scoreOf())}"><div class="c sbox"><div class=row style="justify-content:space-between"><span class=m>Partie en ${tot}${M.meta && M.meta.match > 1 ? ` · partie n°${M.meta.match}` : ''}</span><span class=m>${v ? 'Manche ' + v.round : ''}</span></div>
+  if (!G) return;
+  if (G.tab === 'scores') setHTML($('#vscores'), scoresH());
+  else if (G.tab === 'joueurs') setHTML($('#vjoueurs'), joueursH());
+  else if (G.tab === 'params') { setHTML($('#vparams'), paramsH()); bindParams(); }
+  else if (G.tab === 'disc') { G.unread = 0; discR(); }
+}
+/* ---------- Scores : tableau, graphiques, correction ---------- */
+const C_US = ['#1f7a43', '#7cc893'], C_THEM = ['#d0702a', '#f2b27a'];
+function histOf() { const v = G.V; return v && Array.isArray(v.hist) ? v.hist : []; }
+function scoresH() {
+  const v = G.V, M = G.M, me = team(mySeat()), sc = v ? v.scores : (M.pub && M.pub.scores) || [0, 0], tot = v ? v.opts.target : (M.meta ? M.meta.opts.target : 1000), pc = x => Math.min(100, Math.round(x / tot * 100)), wins = M.meta ? M.meta.wins : [0, 0];
+  const nm2 = t => [0, 1, 2, 3].filter(p => team(p) === t).map(nameOf).map(esc).join(' & ');
+  const hist = histOf(), adm = isAdmin();
+  const row = h => h.manual ? `<tr class="man${h.x ? ' xx' : ''}"><td class=m>✎</td><td><b>${esc(h.label || 'Correction')}</b><div class=m>ligne ajoutée par l’organisateur</div></td><td class="n pos">${h.rd[me] || '–'}</td><td class=n>${h.rd[1 - me] || '–'}</td></tr>`
+    : `<tr class="${h.x ? 'xx' : ''}"><td class=m>${h.round}</td><td><b>${bidH(h.value, h.suit)}</b> <span class=m>${esc(nameOf(h.by))}</span><div class=m>${h.x ? '<span class=neg>manche annulée</span>' : `<span class="${h.made ? 'pos' : 'neg'}">${h.made ? 'réussi' : 'chuté'}</span>${h.surcoinched ? ' · surcoinché ×4' : h.coinched ? ' · coinché ×2' : ''}${h.ed ? ' · corrigé' : ''}`}</div></td><td class="n pos">${h.rd[me] || '–'}</td><td class=n>${h.rd[1 - me] || '–'}</td></tr>`;
+  return `<div class="pad sc-${esc(scoreOf())}"><div class="c sbox"><div class=row style="justify-content:space-between"><span class=m>Partie en ${tot}${M.meta && M.meta.match > 1 ? ` · partie n°${M.meta.match}` : ''}</span><span class=m>${v ? 'Manche ' + v.round : ''}</span></div>
      <div class=hero><div><b>Nous</b> <span class=m>${nm2(me)}</span><div class="big pos">${sc[me]}</div><div class=bar><i style="width:${pc(sc[me])}%"></i></div></div><div><b>Eux</b> <span class=m>${nm2(1 - me)}</span><div class=big>${sc[1 - me]}</div><div class="bar e"><i style="width:${pc(sc[1 - me])}%"></i></div></div></div>
      ${(wins[0] || wins[1]) ? `<div class=m style="margin-top:8px">Parties gagnées : Nous ${wins[me]} · Eux ${wins[1 - me]}</div>` : ''}</div>
-     <div class="c sbox">${hist.length ? `<table class=sct><thead><tr><th>#</th><th>Contrat</th><th class=n>Nous</th><th class=n>Eux</th></tr></thead><tbody>${hist.map(h => `<tr><td class=m>${h.round}</td><td><b>${bidH(h.value, h.suit)}</b> <span class=m>${esc(nameOf(h.by))}</span><div class=m><span class="${h.made ? 'pos' : 'neg'}">${h.made ? 'réussi' : 'chuté'}</span>${h.surcoinched ? ' · surcoinché ×4' : h.coinched ? ' · coinché ×2' : ''}</div></td><td class="n pos">${h.rd[me] || '–'}</td><td class=n>${h.rd[1 - me] || '–'}</td></tr>`).join('')}</tbody><tfoot><tr><td></td><td>Total</td><td class="n pos">${sc[me]}</td><td class=n>${sc[1 - me]}</td></tr></tfoot></table>` : '<div class=m>Aucune manche terminée pour l’instant.</div>'}</div>
-     ${v && v.res && (v.phase === 'end' || v.phase === 'over') ? '<button class="b w" data-a="endsheet">Détail de la dernière manche</button>' : ''}
-     <div class=m style="text-align:center;margin-top:10px">Style du tableau : <button class=lnk data-a="prefs">changer</button></div></div>`);
-  } else if (G.tab === 'joueurs') {
-    const adm = isAdmin(), link = M.meta ? `${base()}/#/j/${M.meta.code}` : '', o = M.meta ? M.meta.opts : {};
-    const seg = (p, k, list, cur) => `<div class=seg>${list.map(([x, l]) => `<button class="${cur === x ? 'on' : ''}" data-a="aiset" data-p="${p}" data-k="${k}" data-v="${x}" ${adm ? '' : 'disabled'}>${l}</button>`).join('')}</div>`;
-    const seatRow = p => { const k = seatK(p), isMe = k.k === 'h' && k.mid === M.me, mem = k.k === 'h' ? M.members.find(x => x.id === k.mid) : null, rel = (p - mySeat() + 4) & 3;
-      return `<div class=who><div class=av>${avOf(p)}</div><div class=nm><b>${esc(nameOf(p))}${k.k === 'ai' ? ' <span class=m>(IA)</span>' : ''}${isMe ? ' <span class=m>(toi)</span>' : ''}</b><span class=m>${seated() ? (rel === 0 ? 'toi' : rel === 2 ? 'partenaire' : 'adversaire') : (team(p) ? 'équipe Est-Ouest' : 'équipe Nord-Sud')}${mem ? (mem.online ? ' · <span class=pos>en ligne</span>' : ' · absent') : ''}${k.k === 'h' && k.mid === M.hostMember ? ' · mène la partie' : ''}</span></div>
-       ${k.k === 'ai' && !seated() ? `<button class="b s p" data-a="take" data-p="${p}">Prendre</button>` : ''}${k.k === 'h' && adm && !isMe ? `<button class="b s" data-a="free" data-p="${p}">Libérer</button>` : ''}${k.k === 'h' && !isMe && (seated() || adm) && mem && !mem.online && M.status === 'play' ? `<button class="b s" data-a="replace" data-p="${p}">Faire jouer une IA</button>` : ''}</div>
-       ${k.k === 'ai' ? `<div class=aicfg><span class=m>Niveau</span>${seg(p, 'skill', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']], k.skill)}<span class=m>Prise de risque</span>${seg(p, 'risk', [[2, 'Prudente'], [3, 'Normale'], [4, 'Osée']], k.risk)}</div>` : ''}`; };
-    setHTML($('#vjoueurs'), `<div class=pad>${M.status === 'lobby' && adm ? '<button class="b p w" data-a="start" style="margin:0 0 12px">Lancer la partie</button>' : ''}
-     <div class="c inv"><button class=qrbig data-a="qr" aria-label="Afficher le QR code en plein écran">${link ? qrSvg(link, 230, '#14301f', 'QR code d’invitation') : ''}</button><h2>Inviter</h2><div class=m>Fais scanner le QR code : ton ami prend la place d’une IA, même en cours de partie.</div>
-      <div class=lrow><span>Code <b class=code>${M.meta ? esc(M.meta.code) : ''}</b></span><button class="b s" data-a="cpy" data-k="code">Copier le code</button></div>
-      <div class=lrow><span><b>Lien d’invitation</b><small>pour un nouveau joueur</small></span><div class=row><button class="b s" data-a="cpy" data-k="inv">Copier</button><button class="b s" data-a="shr" data-k="inv">Partager</button><button class="b s" data-a="qr" data-k="inv">QR code</button></div></div>
-      <div class=lrow><span><b>Lien de connexion</b><small>pour ouvrir la partie à ta place sur un autre appareil : ne le donne pas</small></span><div class=row><button class="b s" data-a="cpy" data-k="con">Copier</button><button class="b s" data-a="shr" data-k="con">Partager</button><button class="b s" data-a="qr" data-k="con">QR code</button></div></div></div>
-     <div class=c><h2>Apparence de cette partie</h2><span class=lab style="margin-top:0">Dos des cartes${adm ? ' (vu par tous les joueurs)' : ' (choisi par l’organisateur)'}</span>
-      ${adm ? `<div class=backs>${BACKS.map((bk, i) => `<button class="${!gameBack().custom && (gameBack().i | 0) === i ? 'on' : ''}" style="background:${esc(bk)}" data-a="gback" data-v="${i}" aria-label="Dos ${i + 1}"></button>`).join('')}${P.backImg ? `<button class="${gameBack().custom === P.backImg ? 'on' : ''}" style="background:${esc(backCSS({ custom: P.backImg }))}" data-a="gback" data-v="img" aria-label="Mon image"></button>` : ''}</div>` : `<div class=row><span class=minib style="background:${esc(backCSS(gameBack()))}"></span></div>`}
-      ${adm ? '' : `<div style="margin-top:10px"><button class="tg ${ownLook() ? 'on' : ''}" data-a="gown" data-v="${ownLook() ? 0 : 1}"><span>Mon propre tapis et tableau des scores sur ce téléphone</span><i></i></button></div>`}
-      ${adm || ownLook() ? `<span class=lab>Tapis${adm ? ' (vu par tous les joueurs)' : ' (pour toi)'}</span><div class=felts>${FELTS.map(([k, l]) => `<button class="felt-${k}${feltOf() === k ? ' on' : ''}" data-a="gfelt" data-v="${k}"><span>${l}</span></button>`).join('')}</div>
-      <span class=lab>Tableau des scores${adm ? ' (vu par tous les joueurs)' : ' (pour toi)'}</span>${scoreTiles(scoreOf(), 'gscore')}` : `<div class=m style="margin-top:6px">Tapis et tableau des scores : ceux choisis par l’organisateur.</div>`}</div>
-     <div class=c><div class=m style="margin-bottom:4px">Le sens du jeu est ${o.dir === 'cw' ? 'celui des aiguilles d’une montre' : 'l’inverse des aiguilles d’une montre'}.</div>${[0, 1, 2, 3].map(seatRow).join('')}</div>
-     <div class=c><h2>Règles</h2><div class=m>${rulesTxt(o)}</div>${adm ? `<div class=row style="margin-top:8px"><button class="b s" data-a="rules">Modifier les règles…</button><button class="b s" data-a="reset">Recommencer à zéro…</button>${v && v.phase === 'over' ? '<button class="b s p" data-a="revanche">Revanche</button>' : ''}</div>` : ''}</div>
-     ${!OFF.on && adm && window.SPCApp && SPCApp.toLocal ? `<div class=c><h2>Continuer sans Internet</h2><div class=m>Emporte la partie sur ce téléphone (avion, vacances…) : il crée un Wi-Fi local et les autres joueurs le rejoignent. La partie en ligne s’arrête ; tu pourras la renvoyer en ligne plus tard.</div><div class=row style="margin-top:8px"><button class="b s p" data-a="tolocal">Emporter la partie sans Internet</button></div></div>` : ''}
-     ${OFF.app && adm ? `<div class=c><h2>Continuer en ligne</h2><div class=m>Quand Internet revient, la partie (scores, manche en cours, discussion) est transférée sur ton site : chaque joueur reçoit son lien pour continuer, même chacun chez soi.</div><div class=row style="margin-top:8px"><button class="b s p" data-a="tosync">Transférer la partie en ligne</button><button class="b s" data-a="syncinfo">Liens en ligne</button><button class="b s" data-a="loclinks">Liens des joueurs (Wi-Fi)</button></div></div>` : ''}
-     <div class=c><h2>Cette partie</h2><div class=row><button class="b s" data-a="arch">Archiver</button><button class="b s" data-a="leave">Quitter la partie…</button>${adm ? '<button class="b s d" data-a="delgame">Supprimer la partie…</button>' : ''}</div>
-      <div class=m style="margin-top:6px">${G.lats.length ? `Réactivité de tes derniers coups : ${(G.lats.reduce((x, y) => x + y, 0) / G.lats.length / 1000).toFixed(1).replace('.', ',')} s. ` : ''}${G.H ? 'Ton téléphone mène la partie (moteur et IA) : garde l’appli ouverte. Si tu t’absentes, un autre joueur prend le relais automatiquement.' : 'La partie est menée par le téléphone d’un des joueurs, et reprise automatiquement par un autre s’il s’absente.'}</div></div></div>`);
-  } else if (G.tab === 'disc') { G.unread = 0; discR(); }
+     <div class=sctools><button class="b s p" data-a="charts">${icon(IC.chart, 18)} Graphiques</button>${adm && v ? `<button class="b s" data-a="histed" aria-label="Corriger les scores">${icon(IC.pen, 18)} Corriger</button>` : ''}</div>
+     <div class="c sbox">${hist.length ? `<table class=sct><thead><tr><th>#</th><th>Contrat</th><th class=n>Nous</th><th class=n>Eux</th></tr></thead><tbody>${hist.map(row).join('')}</tbody><tfoot><tr><td></td><td>Total</td><td class="n pos">${sc[me]}</td><td class=n>${sc[1 - me]}</td></tr></tfoot></table>` : '<div class=m>Aucune manche terminée pour l’instant.</div>'}</div>
+     ${v && v.res && (v.phase === 'end' || v.phase === 'over') ? '<button class="b w" data-a="endsheet">Détail de la dernière manche</button>' : ''}</div>`;
+}
+/* les 4 graphiques : évolution des scores, répartition des points, plis par équipe, plis par joueur */
+function chartDefs(big) {
+  const hist = histOf().filter(h => !h.x), me = team(mySeat()), rounds = hist.filter(h => !h.manual), us = me, them = 1 - me;
+  const lab = ['0', ...hist.map((h, i) => h.manual ? '✎' : String(h.round))];
+  const cum = t => { let a = 0; return [0, ...hist.map(h => (a += h.rd[t] | 0))]; };
+  const pts = { usOk: 0, usDown: 0, themOk: 0, themDown: 0 };
+  for (const h of rounds) { const tk = team(h.by), ok = h.made; if (tk === us) { if (ok) pts.usOk += h.rd[us] | 0; else pts.themDown += h.rd[them] | 0; } else { if (ok) pts.themOk += h.rd[them] | 0; else pts.usDown += h.rd[us] | 0; } }
+  const rl = rounds.map(h => String(h.round)), tw = rounds.map(h => Array.isArray(h.tw) ? h.tw : null);
+  const teamTr = t => tw.map(x => x ? x.filter((n, p) => team(p) === t).reduce((a, b) => a + b, 0) : null);
+  const pcol = p => team(p) === us ? (p === mySeat() || (mySeat() < 0 && p === 0) ? C_US[0] : C_US[1]) : ([0, 1, 2, 3].filter(q => team(q) === them)[0] === p ? C_THEM[0] : C_THEM[1]);
+  return [
+    { k: 'sc', t: 'Évolution des scores', h: () => lineChart({ big, labels: lab, series: [{ name: 'Nous', color: C_US[0], values: cum(us) }, { name: 'Eux', color: C_THEM[0], values: cum(them) }], yLabel: 'points' }) },
+    { k: 'pie', t: 'D’où viennent les points', h: () => pieChart([{ label: 'Nous : contrats réussis', value: pts.usOk, color: C_US[0] }, { label: 'Nous : adversaires chutés', value: pts.usDown, color: C_US[1] }, { label: 'Eux : contrats réussis', value: pts.themOk, color: C_THEM[0] }, { label: 'Eux : adversaires chutés', value: pts.themDown, color: C_THEM[1] }], big) },
+    { k: 'trt', t: 'Plis par manche et par équipe', h: () => rl.length ? lineChart({ big, labels: rl, step: 2, series: [{ name: 'Nous', color: C_US[0], values: teamTr(us) }, { name: 'Eux', color: C_THEM[0], values: teamTr(them) }], yLabel: 'plis' }) : '<div class="m cempty">Aucune manche terminée.</div>' },
+    { k: 'trp', t: 'Plis par manche et par joueur', h: () => rl.length ? lineChart({ big, labels: rl, step: 2, series: [0, 1, 2, 3].map(p => ({ name: nameOf(p), color: pcol(p), dash: team(p) !== us, values: tw.map(x => x ? x[p] : null) })), yLabel: 'plis' }) : '<div class="m cempty">Aucune manche terminée.</div>' },
+  ];
+}
+function chartsOpen(one) {
+  let o = $('#charts'); if (!o) { o = document.createElement('div'); o.id = 'charts'; o.className = 'fullov'; document.body.appendChild(o); }
+  const D = chartDefs(!!one), adm = isAdmin() && G.V;
+  o.innerHTML = `<div class=foh><button class=ic data-a="${one ? 'chartsall' : 'chartsclose'}" aria-label="${one ? 'Revenir aux 4 graphiques' : 'Fermer'}">${icon(one ? IC.back : IC.close, 24)}</button><b>${one ? esc(D.find(d => d.k === one).t) : 'Graphiques de la partie'}</b>${adm ? `<button class="b s" data-a="histed" aria-label="Corriger les scores">${icon(IC.pen, 18)}</button>` : '<span></span>'}</div>
+    ${one ? `<div class="cbig">${D.find(d => d.k === one).h()}</div>` : `<div class=quad>${D.map(d => `<button class=qcell data-a="chart1" data-k="${d.k}"><span class=qt>${esc(d.t)}${icon(IC.expand, 14)}</span>${d.h()}</button>`).join('')}</div>`}`;
+  o.hidden = false;
+}
+function chartsClose() { const o = $('#charts'); if (o) o.remove(); }
+/* correction des scores par l'organisateur : une ligne par manche, annuler / corriger / supprimer / ajouter */
+function histEditor() {
+  if (!isAdmin()) return; const hist = histOf(), me = team(mySeat());
+  sheet(`<h2>Historique et corrections</h2><div class=m>Une ligne par manche. Les totaux sont recalculés pour toute la table.</div>
+   <div class=hed>${hist.map((h, i) => `<div class="hrow${h.x ? ' xx' : ''}" data-i="${i}"><div class=hl><b>${h.manual ? esc(h.label || 'Correction') : `Manche ${h.round}`}</b><small class=m>${h.manual ? 'ligne ajoutée' : `${esc(bidT(h.value, h.suit))} · ${esc(nameOf(h.by))} · ${h.made ? 'réussi' : 'chuté'}`}${h.x ? ' · annulée' : ''}</small></div>
+     <label class=sr for=hn${i}>Nous</label><input type=number id=hn${i} inputmode=numeric value="${h.rd[me] | 0}"><label class=sr for=he${i}>Eux</label><input type=number id=he${i} inputmode=numeric value="${h.rd[1 - me] | 0}">
+     <div class=ha><button class="b s" data-h="save" data-i="${i}">OK</button><button class="b s" data-h="cancel" data-i="${i}" data-v="${h.x ? 0 : 1}">${h.x ? 'Rétablir' : 'Annuler'}</button><button class="ic" data-h="del" data-i="${i}" aria-label="Supprimer la ligne">${icon(IC.trash, 18)}</button></div></div>`).join('') || '<div class=m>Aucune manche terminée.</div>'}</div>
+   <div class="c" style="margin-top:10px"><b>Ajouter une ligne</b><div class=hrow><div class=hl><label class=sr for=hal>Libellé</label><input type=text id=hal maxlength="40" placeholder="Correction"></div><label class=sr for=han>Nous</label><input type=number id=han inputmode=numeric placeholder="Nous"><label class=sr for=hae>Eux</label><input type=number id=hae inputmode=numeric placeholder="Eux"><div class=ha><button class="b s p" data-h="add">Ajouter</button></div></div></div>
+   <button class="b w" data-a="shx" style="margin-top:10px">Fermer</button>`);
+  $('#sh').onclick = e => {
+    const b = e.target.closest('[data-h]'); if (!b) return; const i = +b.dataset.i, k = b.dataset.h; let op;
+    const rd = (n, x) => { const r = [0, 0]; r[me] = +$('#' + n).value || 0; r[1 - me] = +$('#' + x).value || 0; return r; };
+    if (k === 'save') op = { k: 'edit', i, rd: rd('hn' + i, 'he' + i) };
+    else if (k === 'cancel') op = { k: 'cancel', i, on: b.dataset.v === '1' };
+    else if (k === 'del') op = { k: 'del', i };
+    else if (k === 'add') op = { k: 'add', rd: rd('han', 'hae'), label: $('#hal').value.trim() || 'Correction' };
+    if (!op) return;
+    if (act({ t: 'fix', op }) !== false) toast(k === 'cancel' ? (op.on ? 'Manche annulée' : 'Manche rétablie') : k === 'del' ? 'Ligne supprimée' : k === 'add' ? 'Ligne ajoutée' : 'Ligne corrigée');
+    setTimeout(() => { if ($('#sh .hed')) histEditor(); }, 900);
+  };
+}
+/* ---------- Joueurs : invitation (QR) et participants ---------- */
+function joueursH() {
+  const v = G.V, M = G.M, adm = isAdmin(), link = M.meta ? `${base()}/#/j/${M.meta.code}` : '', o = M.meta ? M.meta.opts : {};
+  const segb = (p, k, list, cur) => `<div class=seg>${list.map(([x, l]) => `<button class="${cur === x ? 'on' : ''}" data-a="aiset" data-p="${p}" data-k="${k}" data-v="${x}" ${adm ? '' : 'disabled'}>${l}</button>`).join('')}</div>`;
+  const seatRow = p => { const k = seatK(p), isMe = k.k === 'h' && k.mid === M.me, mem = k.k === 'h' ? M.members.find(x => x.id === k.mid) : null, rel = (p - mySeat() + 4) & 3;
+    return `<div class=who><div class=av>${avOf(p)}</div><div class=nm><b>${esc(nameOf(p))}${k.k === 'ai' ? ' <span class=m>(IA)</span>' : ''}${isMe ? ' <span class=m>(toi)</span>' : ''}</b><span class=m>${seated() ? (rel === 0 ? 'toi' : rel === 2 ? 'partenaire' : 'adversaire') : (team(p) ? 'équipe Est-Ouest' : 'équipe Nord-Sud')}${mem ? (mem.online ? ' · <span class=pos>en ligne</span>' : ' · absent') : ''}${mem && mem.media > 0 ? ' · audio' : ''}${k.k === 'h' && k.mid === M.hostMember ? ' · mène la partie' : ''}</span></div>
+     ${k.k === 'ai' && !seated() ? `<button class="b s p" data-a="take" data-p="${p}">Prendre</button>` : ''}${k.k === 'h' && adm && !isMe ? `<button class="b s" data-a="free" data-p="${p}">Libérer</button>` : ''}${k.k === 'h' && !isMe && (seated() || adm) && mem && !mem.online && M.status === 'play' ? `<button class="b s" data-a="replace" data-p="${p}">Faire jouer une IA</button>` : ''}</div>
+     ${k.k === 'ai' ? `<div class=aicfg><span class=m>Niveau${adm ? '' : ' (réglé par l’organisateur)'}</span>${segb(p, 'skill', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']], k.skill)}<span class=m>Prise de risque</span>${segb(p, 'risk', [[2, 'Prudente'], [3, 'Normale'], [4, 'Osée']], k.risk)}</div>` : ''}`; };
+  const spect = M.members.filter(m => !m.quit && seatOfMember(m.id) < 0);
+  return `<div class=pad>${M.status === 'lobby' && adm ? '<button class="b p w" data-a="start" style="margin:0 0 12px">Lancer la partie</button>' : ''}
+   <div class="c inv"><button class=qrbig data-a="qr" aria-label="Afficher le QR code en plein écran">${link ? qrSvg(link, 210, '#14301f', 'QR code d’invitation') : ''}</button><h2>Inviter</h2><div class=m>Fais scanner le QR code : ton ami prend la place d’une IA${M.status === 'play' ? ' (avec l’accord de l’organisateur)' : ''}.</div>
+    <div class=row style="justify-content:center;margin-top:8px"><button class="b s" data-a="cpy" data-k="inv">Copier le lien</button><button class="b s" data-a="shr" data-k="inv">Partager</button><button class="b s" data-a="qr" data-k="inv">Plein écran</button></div>
+    <div class=m style="margin-top:6px">Code <b class=code>${M.meta ? esc(M.meta.code) : ''}</b> · autres liens dans Réglages › Codes de connexion</div></div>
+   <div class=c><h2>À table</h2><div class=m style="margin-bottom:4px">Sens du jeu : ${o.dir === 'cw' ? 'celui des aiguilles d’une montre' : 'l’inverse des aiguilles d’une montre'}.</div>${[0, 1, 2, 3].map(seatRow).join('')}
+    ${spect.length ? `<span class=lab>Spectateurs</span>${spect.map(m => `<div class=who><div class=av>${avHTML(m.av)}</div><div class=nm><b>${esc(m.name)}</b><span class=m>${m.online ? '<span class=pos>en ligne</span>' : 'absent'}</span></div></div>`).join('')}` : ''}</div></div>`;
+}
+/* ---------- Réglages de la partie (roue crantée) ---------- */
+function paramsH() {
+  const v = G.V, M = G.M, adm = isAdmin(), o = M.meta ? M.meta.opts : {}, e = entry(G.gid) || {}, nt = e.notif || P.notif || {};
+  const sect = (n, t, body, lock) => `<div class="c psec"><h2><span class=pn>${n}</span>${t}${lock ? ' <span class=tag>organisateur</span>' : ''}</h2>${body}</div>`;
+  const tgb = (act, on, label, sub) => `<button class="tg ${on ? 'on' : ''}" data-a="${act}"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><i></i></button>`;
+  const hist = histOf(), ttl = o.ttl | 0;
+  return `<div class=pad>
+   ${sect(1, 'Nom de la partie', adm ? `<div class=row style="flex-wrap:nowrap"><label class=sr for=gname>Nom</label><input type=text id=gname maxlength="60" value="${esc(M.meta ? M.meta.title : '')}" style="flex:1;min-width:0"><button class="b s p" data-a="grename2">Renommer</button></div><div class=m id=gnh></div>` : `<div><b>${esc(M.meta ? M.meta.title : '')}</b></div><div class=m>Seul l’organisateur peut la renommer.</div>`)}
+   ${sect(2, 'Règles', `<div class=m>${rulesTxt(o)}</div>${adm ? `<div class=row style="margin-top:8px"><button class="b s" data-a="rules">Modifier les règles…</button><button class="b s" data-a="reset">Recommencer à zéro…</button>${v && v.phase === 'over' ? '<button class="b s p" data-a="revanche">Revanche</button>' : ''}</div>` : ''}`)}
+   ${sect(3, 'Discussion', `${tgb('gchat', chatOn(), 'Bandeau de discussion sur le plateau', 'pour cette partie')}${tgb('tgbub2', bubOn(), 'Bulles près des joueurs')}<span class=lab>Messages tout prêts <small class=m>(communs à toutes tes parties)</small></span><div id=gqed></div>`)}
+   ${sect(4, 'Apparence', appearanceH(adm), adm)}
+   ${sect(5, 'Notifications', `${tgb('gnturn', nt.turn, 'Me prévenir quand c’est à moi de jouer', 'si l’écran du jeu n’est pas affiché')}${tgb('gnmsg', nt.msg, 'Me prévenir des nouveaux messages')}<div class=m>Vibrations et sons : dans ton profil.</div>`)}
+   ${sect(6, 'Codes de connexion', `<div class=lrow><span>Code d’invitation <b class=code>${M.meta ? esc(M.meta.code) : ''}</b></span><button class="b s" data-a="cpy" data-k="code">Copier</button></div>
+     <div class=lrow><span><b>Lien d’invitation</b><small>pour un nouveau joueur</small></span><div class=row><button class="b s" data-a="cpy" data-k="inv">Copier</button><button class="b s" data-a="shr" data-k="inv">Partager</button><button class="b s" data-a="qr" data-k="inv">QR code</button></div></div>
+     <div class=lrow><span><b>Mon lien de connexion</b><small>pour ouvrir la partie à ta place sur un autre appareil : ne le donne pas</small></span><div class=row><button class="b s" data-a="cpy" data-k="con">Copier</button><button class="b s" data-a="shr" data-k="con">Partager</button><button class="b s" data-a="qr" data-k="con">QR code</button></div></div>`)}
+   ${adm ? sect(7, 'Historique et corrections', `<div class=m>${hist.length} ligne(s). Annule une manche, corrige ou supprime une ligne, ou ajoute-en une.</div><div class=row style="margin-top:8px"><button class="b s p" data-a="histed">${icon(IC.pen, 16)} Ouvrir l’historique</button><button class="b s" data-a="charts">${icon(IC.chart, 16)} Graphiques</button></div>`, true) : ''}
+   ${sect(adm ? 8 : 7, 'Archivage et durée de vie', `<div class=row><button class="b s" data-a="arch">Archiver</button><button class="b s" data-a="leave">Quitter la partie…</button>${adm ? '<button class="b s d" data-a="delgame">Supprimer la partie…</button>' : ''}</div>
+     <span class=lab>Durée de vie${adm ? '' : ' (réglée par l’organisateur)'}</span><div class=seg>${[[0, 'Celle du site'], [30, '30 j'], [90, '3 mois'], [365, '1 an']].map(([d, l]) => `<button class="${ttl === d ? 'on' : ''}" data-a="gttl" data-v="${d}" ${adm ? '' : 'disabled'}>${l}</button>`).join('')}</div>
+     <div class=m style="margin-top:6px">Sans activité pendant cette durée, la partie est supprimée automatiquement.</div>
+     ${!OFF.on && adm && window.SPCApp && SPCApp.toLocal ? `<div class=row style="margin-top:10px"><button class="b s p" data-a="tolocal">Passer la partie sans Internet</button></div>` : ''}
+     ${OFF.app && adm ? `<div class=row style="margin-top:10px"><button class="b s p" data-a="tosync">Passer la partie en ligne</button><button class="b s" data-a="syncinfo">Liens en ligne</button><button class="b s" data-a="loclinks">Liens des joueurs (Wi-Fi)</button></div>` : ''}
+     <div class=m style="margin-top:8px">${G.lats.length ? `Réactivité de tes derniers coups : ${(G.lats.reduce((x, y) => x + y, 0) / G.lats.length / 1000).toFixed(1).replace('.', ',')} s. ` : ''}${G.H ? 'Ton téléphone mène la partie (moteur et IA) ; si tu t’absentes, un autre joueur prend le relais.' : 'La partie est menée par le téléphone d’un des joueurs, et reprise automatiquement par un autre s’il s’absente.'}</div>`)}</div>`;
+}
+function appearanceH(adm) {
+  const gb = gameBack(), imgs = P.backImgs || [];
+  return `<span class=lab style="margin-top:0">Dos des cartes${adm ? ' (vu par tous les joueurs)' : ''}</span>
+   ${adm ? `<div class=backs>${BACKS.map((bk, i) => `<button class="${!gb.custom && (gb.i | 0) === i ? 'on' : ''}" style="background:${esc(bk)}" data-a="gback" data-v="i:${i}" aria-label="Dos ${i + 1}"></button>`).join('')}${imgs.map((u, i) => `<button class="${gb.custom === u ? 'on' : ''}" style="background:${esc(backCSS({ custom: u }))}" data-a="gback" data-v="c:${i}" aria-label="Mon image ${i + 1}"></button>`).join('')}</div>` : `<div class=row><span class=minib style="background:${esc(backCSS(gb))}"></span></div>`}
+   ${adm ? '' : `<div style="margin-top:10px"><button class="tg ${ownLook() ? 'on' : ''}" data-a="gown" data-v="${ownLook() ? 0 : 1}"><span>Mon propre tapis et tableau des scores sur ce téléphone</span><i></i></button></div>`}
+   ${adm || ownLook() ? `<span class=lab>Tapis${adm ? ' (vu par tous les joueurs)' : ' (pour toi)'}</span><div class=felts>${FELTS.map(([k, l]) => `<button class="felt-${k}${feltOf() === k ? ' on' : ''}" data-a="gfelt" data-v="${k}"><span>${l}</span></button>`).join('')}</div>
+   <span class=lab>Tableau des scores${adm ? ' (vu par tous les joueurs)' : ' (pour toi)'}</span>${scoreTiles(scoreOf(), 'gscore')}` : `<div class=m style="margin-top:6px">Tapis et tableau des scores : ceux choisis par l’organisateur.</div>`}`;
+}
+function bindParams() {
+  const n = $('#gname'); if (n && !n.dataset.b) { n.dataset.b = 1; n.oninput = () => { const t = n.value.trim(); $('#gnh').textContent = ''; }; n.onkeydown = e => { if (e.key === 'Enter') gameClick('grename2', n); }; }
+  const q = $('#gqed'); if (q && !q.firstChild) mountQuick(q);
+}
+function mountQuick(box) {
+  const draw = list => { box.innerHTML = `${list.map((m, i) => `<div class=row style="flex-wrap:nowrap;margin-top:6px"><label class=sr for=gq${i}>Message ${i + 1}</label><input type=text id=gq${i} maxlength="40" value="${esc(m)}" style="flex:1;min-width:0"><button class=ic data-q="del" data-i="${i}" aria-label="Supprimer ce message">${icon(IC.trash, 18)}</button></div>`).join('')}<div class=row style="margin-top:8px">${list.length < 10 ? `<button class="b s" data-q="add">${icon(IC.plus, 16)} Ajouter</button>` : ''}<button class="b s" data-q="reset">Messages d’origine</button></div>`;
+    box.querySelectorAll('input').forEach(x => { x.onchange = () => save(read()); }); };
+  const read = () => [...box.querySelectorAll('input')].map(x => x.value.trim()).filter(Boolean);
+  const save = l => { P.quick = l; saveP(); };
+  box.onclick = e => { const b = e.target.closest('[data-q]'); if (!b) return; e.stopPropagation(); let l = read();
+    if (b.dataset.q === 'del') l = [...box.querySelectorAll('input')].map(x => x.value.trim()).filter((v, i) => i !== +b.dataset.i && v);
+    if (b.dataset.q === 'add') l.push('Nouveau message'); if (b.dataset.q === 'reset') l = QUICK0.slice();
+    save(l); draw(l); if (b.dataset.q === 'add') { const ins = box.querySelectorAll('input'); ins[ins.length - 1].focus(); ins[ins.length - 1].select(); } };
+  draw(quickMsgs());
 }
 export const rulesTxt = o => [`Partie en ${o.target}`, o.count === 'auto' ? 'contrat + points faits' : 'contrat seul', o.rules === 'enforce' ? 'coups imposés' : o.rules === 'free' ? 'coups libres' : 'coups avec alerte', o.annonces ? 'annonces' : 'sans annonces', o.ta ? 'tout atout / sans atout' : null, o.surcoinche ? 'surcoinche' : 'sans surcoinche', o.dir === 'cw' ? 'sens horaire' : 'sens anti-horaire'].filter(Boolean).join(' · ');
 function sendMsg(t, k) { t = String(t || '').trim(); if (!t) return; const mi = $('#' + (k || 'msgin')); if (mi) { mi.value = ''; mi.defaultValue = ''; } api('POST', `/g/${G.gid}/chat`, { t }, G.e.token).then(() => kick()).catch(e => toast(errMsg(e))); }
@@ -653,7 +752,7 @@ export async function gameClick(a, b) {
     case 'reqok': case 'reqno': reqAnswer(b.dataset.id, a === 'reqok'); return true;
     case 'absok': { const p = +b.dataset.p; popClose(); post('/replace', { seat: p }, 'Une IA prend sa place').catch(() => {}); return true; }
     case 'absno': popClose(); return true;
-    case 'chatopen': G.chatOpen = true; G.unread = 0; chatR(); setTimeout(() => { const i = $('#msgin2'); if (i) i.focus({ preventScroll: true }); }, 60); tabsR(); return true;
+    case 'chatopen': { const qk = $('#chatd .qk'); if (qk) qk.innerHTML = qkH(); } G.chatOpen = true; G.unread = 0; chatR(); setTimeout(() => { const i = $('#msgin2'); if (i) i.focus({ preventScroll: true }); }, 60); tabsR(); return true;
     case 'chatclose': G.chatOpen = false; chatR(); return true;
     case 'voice': voiceSheet(); return true;
     case 'vjoin': voiceJoin(b.dataset.v === 'cam'); return true;
@@ -671,14 +770,28 @@ export async function gameClick(a, b) {
     case 'qrprint': qrPrint(); return true;
     case 'qrsave': qrSave(); return true;
     case 'setgback': post('/back', { back: profBack() }, 'Dos des cartes changé pour tous').catch(() => {}); return true;
-    case 'prefs': scoreSheet(); return true;
+    case 'prefs': G.tab = 'params'; showTab(); return true;
     case 'setscore2': G.pickScore = b.dataset.v; $$('#sh .scst button').forEach(x => x.classList.toggle('on', x.dataset.v === G.pickScore)); return true;
     case 'okscore': if (G.pickScore) addGame({ gid: G.gid, score: G.pickScore }); closeSheet(); tabR(); return true;
     case 'gscore': case 'gfelt': { const k = a === 'gfelt' ? 'felt' : 'score';
       if (isAdmin()) { const lk = Object.assign({ felt: lookOf().felt, score: lookOf().score }, { [k]: b.dataset.v }); G.M.meta.look = lk; post('/look', { look: lk }, k === 'felt' ? 'Tapis changé pour tous' : 'Tableau des scores changé pour tous').catch(() => {}); }
       else addGame({ gid: G.gid, own: true, [k]: b.dataset.v });
       applyLook(); tabR(); return true; }
-    case 'gback': post('/back', { back: b.dataset.v === 'img' ? { custom: P.backImg } : { i: +b.dataset.v } }, 'Dos des cartes changé pour tous').catch(() => {}); return true;
+    case 'gback': { const [t, n] = b.dataset.v.split(':'); const bk = t === 'c' ? { custom: (P.backImgs || [])[+n] } : { i: +n }; if (G.M.meta) G.M.meta.back = bk; applyBack(); tabR(); post('/back', { back: bk }, 'Dos des cartes changé pour tous').catch(() => {}); return true; }
+    case 'charts': chartsOpen(); return true;
+    case 'chart1': chartsOpen(b.dataset.k); return true;
+    case 'chartsall': chartsOpen(); return true;
+    case 'chartsclose': chartsClose(); return true;
+    case 'histed': chartsClose(); histEditor(); return true;
+    case 'grename2': { const n = $('#gname'); const t = (n && n.value.trim()) || ''; if (!t) return true; const u = uniqTitle(t); post('/opts', { title: u }, u !== t ? `Nom déjà utilisé : « ${u} »` : 'Partie renommée').then(() => { addGame({ gid: g.gid, title: u }); if (G.M.meta) G.M.meta.title = u; header(); }).catch(() => {}); return true; }
+    case 'gchat': addGame({ gid: g.gid, chat: !chatOn() }); chatR(); tabR(); return true;
+    case 'tgbub2': P.bubbles = !bubOn(); saveP(); tabR(); return true;
+    case 'gnturn': case 'gnmsg': { const e = entry(g.gid) || {}, nt = Object.assign({}, P.notif, e.notif || {}), k = a === 'gnturn' ? 'turn' : 'msg'; nt[k] = !nt[k]; addGame({ gid: g.gid, notif: nt }); if (nt[k] && 'Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch (x) {} } tabR(); return true; }
+    case 'gttl': post('/ttl', { days: +b.dataset.v }, 'Durée de vie enregistrée').then(() => { if (G.M.meta) G.M.meta.opts.ttl = +b.dataset.v; tabR(); }).catch(() => {}); return true;
+    case 'vgrid': vgridOpen(); return true;
+    case 'vgclose': vgridClose(); return true;
+    case 'vgzoom': G.vzoom = G.vzoom === b.dataset.m ? null : b.dataset.m; vgridR(); return true;
+    case 'vgself': G.vself = !G.vself; vgridR(); return true;
     case 'spread': spreadSheet(+b.dataset.t); return true;
     case 'share': shareText(G.M.meta.title, 'Viens jouer à la coinche avec moi', linkOf('inv')); return true;
     case 'tosync': askSync(g.gid, G.M.meta && G.M.meta.title); return true;
@@ -772,8 +885,9 @@ export function rulesForm(o) {
 window.__spc = { current: () => G, act, mySeat };
 
 /* ================= 1.5 : discussion sur le plateau ================= */
-const QUICK = ['Bien joué !', 'Allez partenaire !', 'Aïe…', 'On y croit', 'Vite !'];
-const chatOn = () => P.chatBar !== false;
+const qkH = () => quickMsgs().map(q => `<button data-a="quick" data-v="${esc(q)}">${esc(q)}</button>`).join('');
+const chatOn = () => { const e = G && entry(G.gid); return e && e.chat != null ? !!e.chat : P.chatBar !== false; };
+const bubOn = () => P.bubbles !== false;
 function msgsH(max) {
   const M = G.M, items = [...G.chat.map(c => ({ k: 'msg', mid: c.mid, t: c.t, at: c.at })), ...G.log].sort((a, b) => a.at - b.at).slice(-max);
   return items.length ? items.map(m => { if (m.k === 'sys') return `<div class=ev>${esc(m.t)}</div>`; const mem = M.members.find(x => x.id === m.mid);
@@ -797,9 +911,9 @@ function discR(force) {
   const vd = $('#vdisc'); if (!vd) return;
   if (force || !vd.querySelector('.dmsgs')) {
     const keep = $('#msgin') ? $('#msgin').value : '';
-    vd.innerHTML = `<div class=dset><div class="c dcard"><button class="tg ${chatOn() ? 'on' : ''}" data-a="chaton" data-v="${chatOn() ? 0 : 1}"><span>Discussion sur le plateau<small>bandeau en bas du jeu et bulles près des joueurs</small></span><i></i></button></div><div class="c dcard" id=vcard></div></div>
+    vd.innerHTML = `<div class=dset><div class="c dcard" id=vcard></div></div>
      <div class="msgs dmsgs"></div>
-     <div class=cmp><div class=qk>${QUICK.map(q => `<button data-a="quick" data-v="${q}">${q}</button>`).join('')}</div>
+     <div class=cmp><div class=qk>${qkH()}</div>
      <div class=row><label for=msgin class=sr>Message</label><input type=text id=msgin maxlength="300" placeholder="Écrire à la table…" enterkeyhint="send"><button class=send data-a="send" data-k="msgin" aria-label="Envoyer">${icon(IC.send, 20)}</button></div></div>`;
     const mi = $('#msgin'); mi.value = keep; mi.onkeydown = e => { if (e.key === 'Enter') sendMsg(mi.value, 'msgin'); };
   }
@@ -868,9 +982,10 @@ function voiceCardH() {
   const peers = act.map(m => { const p = v.peers.get(m.id), st = p ? p.pc.connectionState : (m.online ? 'connexion…' : 'absent'); return `<span class=vpeer>${esc(m.name)} <small class="${st === 'connected' ? 'pos' : 'm'}">${st === 'connected' ? 'connecté' : st === 'failed' ? 'échec' : st === 'new' || st === 'connecting' ? 'connexion…' : esc(st)}</small></span>`; }).join('');
   return `<h2>Audio et vidéo <span class="tag on">actif</span></h2>${v.err ? `<div class="m neg">${esc(v.err)}</div>` : ''}${v.blocked ? '<button class="b p w" data-a="vresume">Activer le son</button>' : ''}
     <div class=vpeers>${peers || '<span class=m>Personne d’autre pour l’instant : les autres joueurs doivent aussi activer l’audio.</span>'}</div>
-    <div class=row style="margin-top:10px">${v.local && v.local.getAudioTracks().length ? `<button class="b s${v.mic ? '' : ' p'}" data-a="vmic">${icon(v.mic ? IC.mic : IC.micoff, 18)} ${v.mic ? 'Couper le micro' : 'Rallumer le micro'}</button>` : ''}${v.canCapture ? `<button class="b s" data-a="vcam">${icon(v.cam ? IC.camoff : IC.cam, 18)} ${v.cam ? 'Couper la caméra' : 'Allumer la caméra'}</button>` : ''}<button class="b s d" data-a="vleave">${icon(IC.phoneoff, 18)} Quitter</button></div>`;
+    <div class=row style="margin-top:10px">${v.local && v.local.getAudioTracks().length ? `<button class="b s${v.mic ? '' : ' p'}" data-a="vmic">${icon(v.mic ? IC.mic : IC.micoff, 18)} ${v.mic ? 'Couper le micro' : 'Rallumer le micro'}</button>` : ''}${v.canCapture ? `<button class="b s" data-a="vcam">${icon(v.cam ? IC.camoff : IC.cam, 18)} ${v.cam ? 'Couper la caméra' : 'Allumer la caméra'}</button>` : ''}<button class="b s d" data-a="vleave">${icon(IC.phoneoff, 18)} Quitter</button></div>
+    <button class="b w p" data-a="vgrid" style="margin-top:10px">${icon(IC.grid, 18)} Afficher les vidéos en grand</button>`;
 }
-function voiceR() { if (!G) return; const c = $('#vcard'); if (c) setHTML(c, voiceCardH()); if ($('#sh .vsheet')) setHTML($('#sh .vsheet'), voiceCardH()); voiceBtn(); }
+function voiceR() { if (!G) return; const c = $('#vcard'); if (c) setHTML(c, voiceCardH()); if ($('#sh .vsheet')) setHTML($('#sh .vsheet'), voiceCardH()); voiceBtn(); vgridR(); }
 function voiceSheet() { if (G.voice && G.voice.blocked) G.voice.resume(); sheet(`<div class=vsheet>${voiceCardH()}</div><button class="b w" data-a="shx" style="margin-top:10px">Fermer</button>`); }
 function voiceBtn() {
   const b = $('#chatbar .cbv'); if (!b || !G) return; const v = G.voice, on = v && v.on, others = G.M.members.some(m => m.media > 0 && m.id !== G.M.me && !m.quit);
@@ -895,3 +1010,45 @@ async function toLocal() {
   if (!(await ask('Emporter la partie sans Internet ?', 'La partie s’arrête ici et continue sur ce téléphone, qui crée un Wi-Fi local. Les autres joueurs le rejoindront avec un QR code. Tu pourras la renvoyer en ligne plus tard.', 'Emporter la partie'))) return;
   try { SPCApp.toLocal(JSON.stringify({ gid: G.gid, mid: G.M.me, token: G.e.token, title: G.M.meta ? G.M.meta.title : '' })); toast('Transfert vers ce téléphone…'); } catch (e) { toast('Impossible : mets l’appli à jour.'); }
 }
+
+/* ---------- vidéos en grand : 4 cadrans, ma vidéo réductible, zoom sur une personne ---------- */
+function vgridOpen() { G.vgrid = true; G.vtiles = G.vtiles || new Map(); vgridR(); }
+function vgridClose() { if (!G) return; G.vgrid = false; const o = $('#vgrid'); if (o) o.remove(); if (G.vtiles) G.vtiles.clear(); }
+function vgridR() {
+  if (!G || !G.vgrid) return; const v = G.voice;
+  let o = $('#vgrid'); if (!o) { o = document.createElement('div'); o.id = 'vgrid'; o.className = 'fullov vg'; o.innerHTML = `<div class=foh><button class=ic data-a="vgclose" aria-label="Fermer">${icon(IC.close, 24)}</button><b>Vidéos</b><span class=vgb></span></div><div class=vtiles></div><div class=vgself></div>`; document.body.appendChild(o); }
+  const ids = [G.M.me, ...G.M.members.filter(m => m.media > 0 && !m.quit && m.id !== G.M.me).map(m => m.id)];
+  const others = ids.slice(1), self = G.M.me;
+  o.querySelector('.vgb').innerHTML = v && v.on ? `<button class=ic data-a="vmic" aria-label="${v.mic ? 'Couper le micro' : 'Rallumer le micro'}">${icon(v.mic ? IC.mic : IC.micoff, 22)}</button><button class=ic data-a="vcam" aria-label="Caméra">${icon(v.cam ? IC.cam : IC.camoff, 22)}</button><button class=ic data-a="vgself" aria-label="${G.vself ? 'Agrandir ma vidéo' : 'Réduire ma vidéo'}">${icon(G.vself ? IC.expand : IC.minimize, 22)}</button>` : '';
+  const tile = mid => {
+    let t = G.vtiles.get(mid); const mem = G.M.members.find(x => x.id === mid), seat = seatOfMember(mid);
+    if (!t) { t = document.createElement('button'); t.className = 'vtile'; t.dataset.a = 'vgzoom'; t.dataset.m = mid; t.innerHTML = `<video autoplay playsinline muted></video><span class=vav></span><span class=vnm></span>`; G.vtiles.set(mid, t); }
+    const s = v && v.on ? v.streamOf(mid) : null, has = !!(s && (mid === self ? v.cam : v.hasVideo(mid))), ve = t.querySelector('video');
+    if (has && ve.srcObject !== s) { ve.srcObject = s; ve.play().catch(() => {}); } if (!has && ve.srcObject) ve.srcObject = null;
+    t.classList.toggle('novid', !has); t.classList.toggle('me', mid === self); t.classList.toggle('zoom', G.vzoom === mid);
+    t.querySelector('.vav').innerHTML = seat >= 0 ? avOf(seat) : avHTML(mem ? mem.av : 'b:0');
+    t.querySelector('.vnm').textContent = (mid === self ? 'Toi' : (mem ? mem.name : '?')) + (mem && mem.media > 0 ? '' : ' · sans audio');
+    return t;
+  };
+  const box = o.querySelector('.vtiles'), pip = o.querySelector('.vgself');
+  const main = G.vzoom && ids.includes(G.vzoom) ? [G.vzoom] : (G.vself ? others : ids);
+  const list = main.map(tile); box.className = 'vtiles n' + Math.min(4, Math.max(1, list.length)) + (G.vzoom ? ' z' : '');
+  [...box.children].forEach(c => { if (!list.includes(c)) c.remove(); }); list.forEach(t => box.appendChild(t));
+  const pipIds = G.vzoom ? ids.filter(x => x !== G.vzoom) : (G.vself ? [self] : []);
+  const pl = pipIds.map(tile); [...pip.children].forEach(c => { if (!pl.includes(c)) c.remove(); }); pl.forEach(t => pip.appendChild(t));
+  if (!others.length && !G.vzoom) box.insertAdjacentHTML('beforeend', '');
+  for (const [mid, t] of G.vtiles) if (!ids.includes(mid)) { t.remove(); G.vtiles.delete(mid); }
+}
+
+/* ---------- notifications (quand le jeu n'est pas à l'écran : autre appli, autre onglet, écran éteint) ---------- */
+function notifPrefs() { const e = G && entry(G.gid); return Object.assign({}, P.notif || {}, (e && e.notif) || {}); }
+function notify(title, body, tag) {
+  if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+  try { const n = new Notification(title, { body, tag, icon: '/img/icon-192.png', renotify: true }); n.onclick = () => { focus(); n.close(); }; } catch (e) {}
+}
+function notifyTurn(v) {
+  const me = mySeat(), my = v && me >= 0 && v.turn === me && ['bid', 'play', 'surco'].includes(v.phase), key = v ? `${v.round}:${v.phase}:${v.seq}` : '';
+  if (my && !G.wasTurn && notifPrefs().turn) notify('À toi de jouer !', `${G.M.meta ? G.M.meta.title : 'Simply Play Cards'} · ${v.phase === 'play' ? 'joue une carte' : 'à toi d’annoncer'}`, 'turn-' + G.gid);
+  G.wasTurn = my; void key;
+}
+function notifyMsg(c) { if (notifPrefs().msg) { const m = G.M.members.find(x => x.id === c.mid); notify(`${m ? m.name : 'Message'} (${G.M.meta ? G.M.meta.title : ''})`, c.t, 'msg-' + G.gid); } }

@@ -126,6 +126,7 @@ R('POST', '/mine', 'none', function ($c) {
         $g = row('SELECT id,title,status,seats,pub,meta,opts,deleted_at,created_at,seen_at,ver,moved FROM ' . T('games') . ' WHERE id=?', [$s['game_id']]);
         $m = row('SELECT id,name,role,archived,quit FROM ' . T('members') . ' WHERE game_id=? AND id=?', [$s['game_id'], $s['member_id']]);
         if (!$g || !$m) { $out[] = ['i' => $i, 'gone' => true]; continue; }
+        $ttl = (int)(jdec($g['opts'])['ttl'] ?? 0); if ($ttl > 0 && (int)$g['deleted_at'] === 0 && (int)$g['seen_at'] < $now - $ttl * 86400000) { q('UPDATE ' . T('games') . ' SET deleted_at=? WHERE id=?', [$now, $g['id']]); $g['deleted_at'] = $now; }
         $seats = seatsOf($g); $seat = seatOf($seats, $m['id']); $pub = jdec($g['pub']) ?: null; $meta = metaOf($g);
         $names = []; foreach ($seats as $k => $st) $names[] = ($st['k'] === 'ai') ? ['n' => $st['name'], 'ai' => true] : ['n' => (string)val('SELECT name FROM ' . T('members') . ' WHERE game_id=? AND id=?', [$g['id'], $st['mid']])];
         $turn = is_array($pub) && isset($pub['turn']) && $seat !== null && $pub['turn'] === $seat && in_array($pub['phase'] ?? '', ['bid', 'play', 'coinche', 'surco'], true);
@@ -333,6 +334,10 @@ R('POST', '/g/([a-z0-9]{6,16})/req', 'admin', function ($c) {
     } elseif ($req) $res = 'refused';
     q('UPDATE ' . T('games') . ' SET reqs=?, seats=?, mver=mver+1' . ($hostReset ? ", host_member=''" : '') . ' WHERE id=?', [jenc($r), jenc($seats), $gid]);
     return ['ok' => true, 'res' => $res];
+});
+R('POST', '/g/([a-z0-9]{6,16})/ttl', 'admin', function ($c) {
+    $gid = $c['a'][0]; $g = game($gid, true); $o = jdec($g['opts']); $o['ttl'] = (int)G($c['b'], 'days'); $o = cleanOpts($o);
+    q('UPDATE ' . T('games') . ' SET opts=?, mver=mver+1 WHERE id=?', [jenc($o), $gid]); return ['ok' => true, 'ttl' => $o['ttl']];
 });
 R('POST', '/g/([a-z0-9]{6,16})/look', 'admin', function ($c) {
     $gid = $c['a'][0]; $lk = cleanLook(G($c['b'], 'look')); if ($lk === null) throw E(400, 'bad_look');

@@ -44,7 +44,7 @@ function result(st){const o=st.opts,pts=tally(st),b=st.bid,tk=team(b.by),op=1-tk
  else{const v=b.value;made=v===250?st.ntr[tk]===8:pts[tk]>=v;if(o.count==='contract'){if(made)rd[tk]=r10(v*m);else rd[op]=r10(v*m)}else if(made){rd[tk]=r10((v+pts[tk])*m);rd[op]=r10(pts[op]*m)}else rd[op]=r10((160+v)*m)}
  return{pts,rd,made,tk}}
 function endRound(st){const r=result(st);st.scores[0]+=r.rd[0];st.scores[1]+=r.rd[1];st.res=Object.assign(r,{bid:Object.assign({},st.bid),dec:st.dec.map(d=>d.map(x=>x.label)),tot:st.scores.slice()});
- st.hist.push({round:st.round,by:st.bid.by,value:st.bid.value,suit:st.bid.suit,coinched:st.bid.coinched,surcoinched:!!st.bid.surcoinched,made:r.made,rd:r.rd,tot:st.scores.slice(),variant:st.opts.variant});
+ st.hist.push({round:st.round,by:st.bid.by,value:st.bid.value,suit:st.bid.suit,coinched:st.bid.coinched,surcoinched:!!st.bid.surcoinched,made:r.made,rd:r.rd,tot:st.scores.slice(),variant:st.opts.variant,tw:[0,1,2,3].map(q=>st.trw.filter(w=>w===q).length)});
  st.carry=st.tr.flat().map(x=>x.c);st.phase=st.scores.some(s=>s>=st.opts.target)?'over':'end';st.turn=null;ev(st,'end',{})}
 /* jouer une carte (partagé avec les simulations de l'IA) */
 function playCard(st,p,c){const t=st.trump,h=st.hands[p];
@@ -54,6 +54,17 @@ function playCard(st,p,c){const t=st.trump,h=st.hands[p];
  const w=winner(st.table,t),k=team(w.p);let pt=0;for(const x of st.table)pt+=points(x.c,t);st.ptsRaw[k]+=pt;st.ntr[k]++;
  if(!st.sim){st.tr.push(st.table.map(x=>({p:x.p,c:x.c})));st.trw.push(w.p)}st.lastTrick={cards:st.table.map(x=>({p:x.p,c:x.c})),w:w.p};st.lastW=w.p;st.table=[];st.led=null;st.tn++;st.turn=w.p;ev(st,'trick',{w:w.p})}
 /* ----- actions ----- */
+/* 1.6 : historique corrigé par l'organisateur (annuler/rétablir une manche, modifier, supprimer, ajouter une ligne) ; les totaux sont recalculés */
+function fix(st,op){if(!op||!Array.isArray(st.hist))return{err:'Correction invalide.'};const H=st.hist,i=op.i|0,num=x=>{x=Math.round(+x||0);return Math.max(-9990,Math.min(9990,x))};
+ if(op.k==='cancel'){if(!H[i])return{err:'Ligne introuvable.'};H[i].x=!!op.on}
+ else if(op.k==='edit'){if(!H[i]||!Array.isArray(op.rd))return{err:'Ligne introuvable.'};H[i].rd=[num(op.rd[0]),num(op.rd[1])];H[i].ed=1}
+ else if(op.k==='del'){if(!H[i])return{err:'Ligne introuvable.'};H.splice(i,1)}
+ else if(op.k==='add'){if(!Array.isArray(op.rd))return{err:'Correction invalide.'};const at=Math.max(0,Math.min(H.length,op.at==null?H.length:op.at|0));H.splice(at,0,{round:null,manual:1,label:String(op.label||'Correction').slice(0,40),rd:[num(op.rd[0]),num(op.rd[1])]})}
+ else return{err:'Correction invalide.'};
+ const sc=[0,0];for(const h of H){if(!h.x){sc[0]+=h.rd[0]|0;sc[1]+=h.rd[1]|0}h.tot=sc.slice()}st.scores=sc;
+ if(st.res)st.res.tot=sc.slice();
+ const over=sc.some(x=>x>=st.opts.target);if(st.phase==='over'&&!over)st.phase='end';else if(st.phase==='end'&&over)st.phase='over';
+ ev(st,'fix',{});return{ok:true}}
 /* 1.5 : on coinche à tout moment pendant les enchères, dès qu'un adversaire tient la plus haute enchère */
 function canCoinche(st,p){const o=st.opts,b=st.bid;return o.variant==='coinche'&&o.coinche!==false&&b.value>0&&b.by!=null&&!b.coinched&&team(p)!==team(b.by)}
 const bad=m=>({err:m||'Action impossible maintenant'});
@@ -110,34 +121,54 @@ function rollPick(s,p){const L=legalPlays(s,p);if(L.length===1)return L[0];const
  const wst=strength(w.c,t,led);let win=null,ws=1e9,low=L[0],ls=1e9;for(const c of L){const s2=strength(c,t,led);if(s2>wst&&s2<ws){ws=s2;win=c}const v=points(c,t)*3+order(c,t);if(v<ls){ls=v;low=c}}
  const tp=tb.reduce((a,x)=>a+points(x.c,t),0);return win!=null&&(tb.length===3||tp+points(win,t)>=14)?win:low}
 function simFrom(st,H){return{sim:true,opts:st.opts,trump:st.trump,hands:H.map(h=>h.slice()),table:st.table.map(x=>({p:x.p,c:x.c})),led:st.led,turn:st.turn,dealer:st.dealer,ptsRaw:st.ptsRaw.slice(),ntr:st.ntr.slice(),belote:st.belote.slice(),tn:st.tn,lastW:st.lastW,bid:st.bid,dec:st.dec,decDone:st.decDone,tr:[],trw:[]}}
-function rollout(s){let g=0;while(s.tn<8&&g++<40)playCard(s,s.turn,rollPick(s,s.turn))}
+/* 1.6 : politique de jeu des simulations, en information complète (chaque main tirée est connue) : sécuriser, charger le partenaire, couper au bon moment */
+function canBeat(s,q,ws,led){const h=s.hands[q],t=s.trump;let same=false;for(const c of h)if(suitOf(c)===led){same=true;if(strength(c,t,led)>ws)return true}
+ if(same||!isS(t))return false;for(const c of h)if(suitOf(c)===t&&strength(c,t,led)>ws)return true;return false}
+function rollPick2(s,p){const L=legalPlays(s,p);if(L.length===1)return L[0];const t=s.trump,tb=s.table,mt=team(p),tkT=s.bid&&s.bid.by!=null?team(s.bid.by):-1,tr=isS(t);
+ if(!tb.length){let best=L[0],bs=-1e9;const oppT=tr&&[0,1,2,3].some(q=>team(q)!==mt&&s.hands[q].some(c=>suitOf(c)===t));
+  for(const c of L){const su=suitOf(c),r=ri(c),o=order(c,t),hi=[0,1,2,3].some(q=>q!==p&&s.hands[q].some(x=>suitOf(x)===su&&order(x,t)>o));let sc=-points(c,t)-o*.05;
+   if(tr&&su===t){sc=tkT===mt?(oppT?(hi?-6:30):-18):-28}
+   else{const ruff=tr&&[0,1,2,3].some(q=>team(q)!==mt&&!s.hands[q].some(x=>suitOf(x)===su)&&s.hands[q].some(x=>suitOf(x)===t));
+    if(!hi)sc=ruff?-12-points(c,t):18+points(c,t);else if(r===7||r===3)sc=-10-points(c,t)}
+   if(sc>bs){bs=sc;best=c}}return best}
+ const led=suitOf(tb[0].c),rest=[];for(let q=nx(tb[tb.length-1].p);rest.length<3-tb.length;q=nx(q))if(q!==p)rest.push(q);
+ const tp=tb.reduce((a,x)=>a+points(x.c,t),0);let best=L[0],bs=-1e9;
+ for(const c of L){const tb2=tb.concat([{p,c}]),w=winner(tb2,t),ws=strength(w.c,t,led),ours=team(w.p)===mt,safe=ours&&!rest.some(q=>team(q)!==mt&&canBeat(s,q,ws,led)),pc=points(c,t),trc=tr&&suitOf(c)===t?order(c,t)-100:0;
+  let sc;if(safe)sc=tp+pc*1.2+(w.p===p?0:2)-trc*.6;else if(ours)sc=-pc*1.5-trc*.4+(rest.length?0:tp);else sc=-pc*2-order(c,t)*.05-trc*.8;
+  if(sc>bs){bs=sc;best=c}}return best}
+function rollout(s){let g=0;while(s.tn<8&&g++<40)playCard(s,s.turn,rollPick2(s,s.turn))}
 function unseen(st,p){const seen=new Set(st.hands[p]);for(const t of st.tr)for(const x of t)seen.add(x.c);for(const x of st.table)seen.add(x.c);const U=[];for(let c=0;c<32;c++)if(!seen.has(c))U.push(c);return U}
 function voids(st){const v=[{},{},{},{}],scan=tr=>{const ls=suitOf(tr[0].c),sub=[];for(const x of tr){if(sub.length&&suitOf(x.c)!==ls){v[x.p][ls]=1;if(isS(st.trump)&&ls!==st.trump&&team(winner(sub,st.trump).p)!==team(x.p)&&suitOf(x.c)!==st.trump)v[x.p][st.trump]=1}sub.push(x)}};for(const t of st.tr)scan(t);if(st.table.length)scan(st.table);return v}
+/* déductions des enchères : qui a annoncé quelle couleur tient probablement plusieurs atouts dans cette couleur */
+function hints(st){const out=[{},{},{},{}],log=(st.bid&&st.bid.log)||[];for(const x of log)if(x.t==='bid'&&isS(x.s)){out[x.p][x.s]=Math.max(out[x.p][x.s]||0,x.v>=100?3:2)}return out}
+function played(st,q,su){let n=0;for(const t of st.tr||[])for(const x of t)if(x.p===q&&suitOf(x.c)===su)n++;for(const x of st.table||[])if(x.p===q&&suitOf(x.c)===su)n++;return n}
+function fits(st,H,hs,p){let bad=0;for(let q=0;q<4;q++)if(q!==p)for(const su in hs[q]){const n=H[q].filter(c=>suitOf(c)===su).length+played(st,q,su);if(n<hs[q][su])bad+=hs[q][su]-n}return bad}
 function shuf(a){for(let i=a.length-1;i>0;i--){const j=RN(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
-function sample(st,p,known){const U=unseen(st,p),need=[0,1,2,3].map(q=>q===p?0:st.hands[q].length),vd=st.tr?voids(st):[{},{},{},{}];
+function sample(st,p,known){const hs=st.bid?hints(st):null;if(hs&&hs.some((h,q)=>q!==p&&Object.keys(h).length)){let bestH=null,bb=1e9;for(let k=0;k<14;k++){const H=sample0(st,p,known),b=fits(st,H,hs,p);if(b<bb){bb=b;bestH=H}if(!b)break}return bestH}return sample0(st,p,known)}
+function sample0(st,p,known){const U=unseen(st,p),need=[0,1,2,3].map(q=>q===p?0:st.hands[q].length),vd=st.tr?voids(st):[{},{},{},{}];
  for(let tries=0;tries<20;tries++){const pool=shuf(U.slice()),H=[[],[],[],[]];H[p]=st.hands[p].slice();let ok=true;
   const ord=[0,1,2,3].filter(q=>q!==p).sort((a,b)=>Object.keys(vd[b]).length-Object.keys(vd[a]).length);
   if(known&&known.q!=null&&known.q!==p){const i=pool.indexOf(known.c);if(i>=0){pool.splice(i,1);H[known.q].push(known.c)}}
   for(const q of ord){for(let i=0;i<pool.length&&H[q].length<need[q];i++){if(!vd[q][suitOf(pool[i])]){H[q].push(pool[i]);pool.splice(i,1);i--}}if(H[q].length<need[q]){ok=false;break}}
   if(ok)return H}
  const pool=shuf(U.slice()),H=[[],[],[],[]];H[p]=st.hands[p].slice();for(const q of [0,1,2,3])if(q!==p)for(let i=0;i<need[q];i++)H[q].push(pool.pop());return H}
-const KS=[0,0,24,60,150];
+const KS=[0,0,30,90,250];
 function mcPlay(st,p,K){const L=legalPlays(st,p);if(L.length===1)return L[0];const sc=new Array(L.length).fill(0),me=team(p),kn=st.opts.variant==='classic'&&st.bid.turned!=null&&st.bid.by!==p?{q:st.bid.by,c:st.bid.turned}:null;
- for(let k=0;k<K;k++){const H=sample(st,p,kn);for(let i=0;i<L.length;i++){const s=simFrom(st,H);playCard(s,p,L[i]);rollout(s);const r=result(s);sc[i]+=r.rd[me]-r.rd[1-me]}}
+ for(let k=0;k<K;k++){const H=sample(st,p,kn);for(let i=0;i<L.length;i++){const s=simFrom(st,H);playCard(s,p,L[i]);rollout(s);const r=result(s);sc[i]+=r.rd[me]-r.rd[1-me]+.6*(r.pts[me]-r.pts[1-me])}}
  let bi=0;for(let i=1;i<L.length;i++)if(sc[i]>sc[bi])bi=i;return L[bi]}
 function mcBid(st,p,K,risk){const o=st.opts,me=team(p),thr=[.78,.7,.6,.52,.45][risk-1]+(st.bid.by!=null&&team(st.bid.by)===me?.1:0),suits=o.ta?[...SUITS,'SA','TA']:SUITS,values=bidValues(st);if(!values.length)return null;
  const mine=st.hands[p];let best=null;
- for(const su of suits){const pts=[];for(let k=0;k<K;k++){const U=shuf([...Array(32).keys()].filter(c=>!mine.includes(c))),H=[[],[],[],[]];H[p]=mine.slice();for(const q of [0,1,2,3])if(q!==p)for(let i=0;i<8;i++)H[q].push(U.pop());
+ for(const su of suits){const pts=[];for(let k=0;k<K;k++){const H=sample({hands:st.hands,tr:[],table:[],bid:st.bid},p);
    const s={sim:true,opts:o,trump:su,hands:H,table:[],led:null,turn:nx(st.dealer),dealer:st.dealer,ptsRaw:[0,0],ntr:[0,0],belote:[0,0],tn:0,lastW:null,bid:{by:p,value:80,coinched:false},dec:[[],[],[],[]],decDone:[1,1,1,1],tr:[],trw:[]};
    rollout(s);pts.push(tally(s)[me])}
   for(let i=values.length-1;i>=0;i--){const v=values[i],P=pts.filter(x=>x>=v).length/K;if(P>=thr){if(!best||v>best.v||v===best.v&&P>best.P)best={v,s:su,P};break}}}
  return best?{t:'bid',v:best.v,s:best.s}:null}
 function mcCoinche(st,p,K,risk){const b=st.bid,tk=team(b.by);let made=0;const o=st.opts;
- for(let k=0;k<K;k++){const H=sample({hands:st.hands,tr:[],table:[]},p),s={sim:true,opts:o,trump:st.trump||b.suit,hands:H,table:[],led:null,turn:nx(st.dealer),dealer:st.dealer,ptsRaw:[0,0],ntr:[0,0],belote:[0,0],tn:0,lastW:null,bid:{by:b.by,value:b.value,coinched:false},dec:[[],[],[],[]],decDone:[1,1,1,1],tr:[],trw:[]};
+ for(let k=0;k<K;k++){const H=sample({hands:st.hands,tr:[],table:[],bid:st.bid},p),s={sim:true,opts:o,trump:st.trump||b.suit,hands:H,table:[],led:null,turn:nx(st.dealer),dealer:st.dealer,ptsRaw:[0,0],ntr:[0,0],belote:[0,0],tn:0,lastW:null,bid:{by:b.by,value:b.value,coinched:false},dec:[[],[],[],[]],decDone:[1,1,1,1],tr:[],trw:[]};
   rollout(s);if(result(s).made)made++}
  return made/K<[.12,.2,.28,.36,.44][risk-1]}
 function mcMade(st,p,K){const b=st.bid,o=st.opts;let made=0;
- for(let k=0;k<K;k++){const H=sample({hands:st.hands,tr:[],table:[]},p),s={sim:true,opts:o,trump:st.trump,hands:H,table:[],led:null,turn:nx(st.dealer),dealer:st.dealer,ptsRaw:[0,0],ntr:[0,0],belote:[0,0],tn:0,lastW:null,bid:{by:b.by,value:b.value,coinched:false},dec:[[],[],[],[]],decDone:[1,1,1,1],tr:[],trw:[]};rollout(s);if(result(s).made)made++}
+ for(let k=0;k<K;k++){const H=sample({hands:st.hands,tr:[],table:[],bid:st.bid},p),s={sim:true,opts:o,trump:st.trump,hands:H,table:[],led:null,turn:nx(st.dealer),dealer:st.dealer,ptsRaw:[0,0],ntr:[0,0],belote:[0,0],tn:0,lastW:null,bid:{by:b.by,value:b.value,coinched:false},dec:[[],[],[],[]],decDone:[1,1,1,1],tr:[],trw:[]};rollout(s);if(result(s).made)made++}
  return made/K}
 function aiAct(st,p,cfg){const sk=(cfg&&cfg.skill)||3,rk=(cfg&&cfg.risk)||3,L=legal(st,p),o=st.opts,K=KS[sk-1]||0;
  switch(st.phase){
@@ -152,4 +183,4 @@ function aiAct(st,p,cfg){const sk=(cfg&&cfg.skill)||3,rk=(cfg&&cfg.risk)||3,L=le
   case 'play':{if(L.declare)return{t:'declare',ids:L.declare.map(x=>x.id)};if(!L.play)return null;if(sk===1&&Math.random()<.35)return{t:'play',c:L.play[RN(L.play.length)]};return{t:'play',c:K?mcPlay(st,p,K):rollPick(st,p)}}}
  return null}
 const clone=st=>JSON.parse(JSON.stringify(st));
-return{canCoinche,create,apply,legal,needed,view,aiAct,clone,why,startRound,suitOf,SUITS,RANKS,SYM,ri,team,nx,pv,points,order,strength,winner,legalPlays,combos,result,tally,mcPlay,mcBid,rollPick,DEF,PATS}});
+return{fix,canCoinche,create,apply,legal,needed,view,aiAct,clone,why,startRound,suitOf,SUITS,RANKS,SYM,ri,team,nx,pv,points,order,strength,winner,legalPlays,combos,result,tally,mcPlay,mcBid,rollPick,DEF,PATS}});

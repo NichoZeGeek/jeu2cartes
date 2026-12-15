@@ -110,6 +110,7 @@ public final class Api {
         r.put("annonces", truthy(m.get("annonces")));
         r.put("ta", truthy(m.get("ta")));
         r.put("surcoinche", m.containsKey("surcoinche") ? truthy(m.get("surcoinche")) : true);
+        long ttl = isInt(m.get("ttl")) ? lng(m.get("ttl"), 0) : 0; r.put("ttl", (ttl == 30 || ttl == 90 || ttl == 180 || ttl == 365) ? ttl : 0L);
         r.put("coinche", true);
         return r;
     }
@@ -267,6 +268,7 @@ public final class Api {
             for (int i = 0; i < toks.size() && i < 150; i++) {
                 String[] s = sessions.get(sha(str(toks.get(i)))); Game g = s == null ? null : games.get(s[0]); Member m = g == null ? null : g.member(s[1]);
                 if (g == null || m == null) { out.add(o("i", (long) i, "gone", true)); continue; }
+                long ttl = lng(cleanOpts(g.opts).get("ttl"), 0); if (ttl > 0 && g.deletedAt == 0 && g.seenAt < now() - ttl * 86400000L) { g.deletedAt = now(); dirty = true; }
                 Integer seat = seatOf(g.seats, m.id); Map<String, Object> pub = g.pub; Map<String, Object> meta = metaOf(g);
                 List<Object> names = new ArrayList<>();
                 for (Object st : g.seats) { if ("ai".equals(sk(st))) names.add(o("n", get(st, "name"), "ai", true)); else { Member x = g.member(str(get(st, "mid"))); names.add(o("n", x == null ? "" : x.name)); } }
@@ -429,6 +431,9 @@ public final class Api {
                 else if (k.equals("replace") && "h".equals(sk(g.seats.get(s))) && str(get(g.seats.get(s), "mid")).equals(str(req.get("target")))) { g.seats.set(s, aiSeat(s + 4, null)); if (g.hostMember.equals(str(req.get("target")))) g.hostMember = ""; res = "done"; }
             } else if (req != null) res = "refused";
             g.mver++; changed(); return o("ok", true, "res", res);
+        });
+        R("POST", "/g/([a-z0-9]{6,16})/ttl", "admin", (r, c) -> {
+            Map<String, Object> o = new LinkedHashMap<>(cleanOpts(c.g.opts)); o.put("ttl", r.b().get("days")); c.g.opts = cleanOpts(o); c.g.mver++; changed(); return o("ok", true, "ttl", c.g.opts.get("ttl"));
         });
         R("POST", "/g/([a-z0-9]{6,16})/look", "admin", (r, c) -> {
             String lk = cleanLook(r.b().get("look")); if (lk == null) throw E(400, "bad_look");

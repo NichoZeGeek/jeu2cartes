@@ -2,7 +2,8 @@
 const ls = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
 
 /* ---------- profil et préférences ---------- */
-const PDEF = { name: '', av: 'b:0', back: { i: 0 }, felt: 'classique', score: 'moderne', vib: true, sound: true, newOpts: { target: 1000, rules: 'enforce', count: 'contract', dir: 'ccw', annonces: false, ta: false, surcoinche: true }, aiSkill: 3, aiRisk: 3, at: 0 };
+export const QUICK0 = ['Bien joué !', 'Allez partenaire !', 'Aïe…', 'On y croit', 'Vite !'];
+const PDEF = { name: '', av: 'b:0', back: { i: 0 }, felt: 'classique', score: 'moderne', vib: true, sound: true, theme: 'auto', avPhotos: [], backImgs: [], chatBar: true, bubbles: true, quick: QUICK0.slice(), notif: { turn: true, msg: false }, arch: { auto: 0, ttl: 0 }, newOpts: { target: 1000, rules: 'enforce', count: 'contract', dir: 'ccw', annonces: false, ta: false, surcoinche: true }, aiSkill: 3, aiRisk: 3, at: 0 };
 export const P = Object.assign({}, PDEF, ls.get('spc.profile') || {});
 P.newOpts = Object.assign({}, PDEF.newOpts, P.newOpts || {});
 /* v2 : la photo d'avatar et l'image de dos restent disponibles même quand on choisit autre chose ; « Imposé » par défaut */
@@ -13,9 +14,22 @@ function migrate() {
   if (P.back && typeof P.back.custom === 'string') { P.backImg = P.back.custom; P.back = { custom: 1 }; }
   P.v = 2; return true;
 }
-if (migrate()) ls.set('spc.profile', P);
-export const myAv = () => P.av === 'photo' ? (P.avPhoto || 'b:0') : (P.av || 'b:0');
-export const profBack = () => (P.back && P.back.custom && P.backImg ? { custom: P.backImg } : { i: (P.back && P.back.i) | 0 });
+/* v3 : plusieurs photos d'avatar et images de dos, gardées dans le compte */
+function migrate3() {
+  if ((P.v | 0) >= 3) return false;
+  P.avPhotos = Array.isArray(P.avPhotos) ? P.avPhotos : []; P.backImgs = Array.isArray(P.backImgs) ? P.backImgs : [];
+  if (P.avPhoto && !P.avPhotos.includes(P.avPhoto)) P.avPhotos.unshift(P.avPhoto);
+  if (P.av === 'photo') P.av = P.avPhotos.length ? 'p:' + P.avPhotos.indexOf(P.avPhoto || P.avPhotos[0]) : 'b:0';
+  if (P.backImg && !P.backImgs.includes(P.backImg)) P.backImgs.unshift(P.backImg);
+  if (P.back && P.back.custom) P.back = P.backImgs.length ? { c: Math.max(0, P.backImgs.indexOf(P.backImg)) } : { i: 0 };
+  delete P.avPhoto; delete P.backImg; P.v = 3; return true;
+}
+if (migrate() | migrate3()) ls.set('spc.profile', P);
+for (const k of ['quick', 'notif', 'arch']) if (!P[k]) P[k] = JSON.parse(JSON.stringify(PDEF[k]));
+export const myAv = () => { const m = /^p:(\d+)$/.exec(P.av || ''); return m ? (P.avPhotos[+m[1]] || 'b:0') : (P.av || 'b:0'); };
+export const profBack = () => (P.back && P.back.c != null && P.backImgs[P.back.c] ? { custom: P.backImgs[P.back.c] } : { i: (P.back && P.back.i) | 0 });
+export const quickMsgs = () => (Array.isArray(P.quick) && P.quick.length ? P.quick : QUICK0);
+export function applyTheme() { const t = P.theme || 'auto', r = document.documentElement; if (t === 'auto') r.removeAttribute('data-theme'); else r.dataset.theme = t; }
 window.SPC_PREFS = P;
 export function saveP(touch = true) { if (touch) P.at = Date.now(); if (!ls.set('spc.profile', P)) return false; vaultSoon(); return true; }
 export const acctPseudo = () => { const a = ls.get('spc.account'); return a && a.account ? a.account.pseudo || '' : ''; };
@@ -52,11 +66,11 @@ export const A = ls.get('spc.account') || null;          // {token, account:{ema
 export const acct = { get: () => ls.get('spc.account'), set: v => ls.set('spc.account', v), del: () => ls.del('spc.account') };
 let vt = null, vbusy = false;
 export function vaultSoon() { if (!acct.get()) return; clearTimeout(vt); vt = setTimeout(vaultPush, 1500); }
-function vaultData() { return { profile: P, games: GL.map(g => ({ gid: g.gid, mid: g.mid, token: g.token, title: g.title, at: g.at })) }; }
+export function vaultData() { return { profile: P, games: GL.map(g => ({ gid: g.gid, mid: g.mid, token: g.token, title: g.title, at: g.at })) }; }
 export function mergeVault(d) {
   if (!d) return false; let ch = false;
   if (Array.isArray(d.games)) for (const g of d.games) if (g && g.gid && g.token && !entry(g.gid)) { GL.push(g); ch = true; }
-  if (d.profile && (d.profile.at || 0) > (P.at || 0)) { const v = P.v; Object.assign(P, d.profile); if ((d.profile.v | 0) < 2) { P.v = 0; migrate(); } ls.set('spc.profile', P); ch = true; }
+  if (d.profile && (d.profile.at || 0) > (P.at || 0)) { const v = P.v; Object.assign(P, d.profile); if ((d.profile.v | 0) < 2) { P.v = 0; migrate(); } if ((P.v | 0) < 3) migrate3(); ls.set('spc.profile', P); ch = true; }
   if (ch) ls.set('spc.games', GL);
   return ch;
 }

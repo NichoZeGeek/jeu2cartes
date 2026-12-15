@@ -102,7 +102,7 @@ function acctVaultGet($a) {
 }
 function acctVaultPut($a, $b) {
     $data = G($b, 'data'); if (!is_array($data)) throw E(400, 'bad_vault');
-    $json = jenc($data); if (strlen($json) > 400000) throw E(413, 'vault_too_big');
+    $json = jenc($data); if (strlen($json) > 1500000) throw E(413, 'vault_too_big');
     $base = (int)G($b, 'base');
     $ng = is_array($data['games'] ?? null) ? count($data['games']) : 0;
     $n = aq('UPDATE ' . AT('accounts') . ' SET vault=?, vrev=vrev+1, ngames=? WHERE id=? AND vrev=?', [aenc($json, 'vault|' . $a['id']), $ng, $a['id'], $base])->rowCount();

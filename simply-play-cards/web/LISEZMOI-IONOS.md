@@ -35,6 +35,16 @@ Activez le certificat SSL (HTTPS) : il est nécessaire pour installer l'appli su
 ## Mises à jour
 Renvoyez les fichiers modifiés **sauf `api/config.php` et `api/acct_key.php`**. La base est mise à jour toute seule au premier appel.
 
+### 1.6 (15 décembre 2026)
+- Accueil comme Cuenta mi ! : onglets En ligne · En cours · Sans Internet · Wi-Fi, et avatar + pseudo en haut à droite pour le profil et le compte. Les onglets Sans Internet et Wi-Fi sont des maquettes cliquables de l'appli Android (bandeau « disponible uniquement dans l'application »).
+- Profil et compte en sous-menus : compte, pseudo et avatars (plusieurs photos gardées dans le compte), apparence (clair / sombre / automatique), dos des cartes (plusieurs images), IA, discussion et messages tout prêts, notifications, archivage, sauvegarde locale (fichier).
+- Dans une partie, un 5e onglet « Réglages » : nom, règles, discussion, apparence, notifications, codes de connexion, historique et corrections des scores (organisateur), archivage et durée de vie. L'onglet Joueurs ne garde que l'invitation et la table ; chaque IA se règle séparément, même en cours de partie.
+- Scores : 4 graphiques (évolution, origine des points, plis par équipe, plis par joueur), agrandissables ; correction des lignes par l'organisateur (annuler une manche, modifier, supprimer, ajouter).
+- Discussion : vidéos en grand sur 4 cadrans, ta vidéo réductible, zoom sur une personne.
+- Deux parties de ta liste ne portent plus le même nom (« Coinche 2 », « Coinche 3 »…).
+- IA nettement plus forte (simulations plus réalistes, déductions tirées des enchères).
+- Mise à jour : envoyer tout le zip par-dessus l'existant. La base n'a pas de nouvelle table.
+
 ### 1.5 (14 décembre 2026)
 - Coinche à tout moment des enchères, dès qu'un adversaire tient la plus haute enchère, avec le bouton « Tu coinches ? » (poing) et l'animation du poing qui tape sur la table (aussi pour la surcoinche).
 - Discussion sur le plateau : bandeau en bas du jeu, à déplier, et bulles près des joueurs ; réglable dans l'onglet Discussion.

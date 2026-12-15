@@ -135,6 +135,7 @@ function cleanOpts($o) {
         'annonces' => !empty($o['annonces']),
         'ta' => !empty($o['ta']),
         'surcoinche' => array_key_exists('surcoinche', $o) ? !empty($o['surcoinche']) : true,
+        'ttl' => $pick('ttl', [0, 30, 90, 180, 365], 0),
         'coinche' => true,
     ];
 }
