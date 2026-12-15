@@ -3,7 +3,7 @@ import { $, $$, esc, sleep, toast, sheet, closeSheet, ask, avHTML, avatarSVG, BA
 import { P, saveP, myName, myAv, profBack, acctPseudo, GL, saveGL, entry, addGame, dropGame, api, errMsg, acct, vaultPull, vaultPush, vaultData, mergeVault, quickMsgs, QUICK0, applyTheme } from './store.js';
 import { localMockH, wifiMockH, mockClick } from './mock.js';
 import { pickImage, editImage } from './editor.js';
-import { OFF, detect, homeCard, homeClick, modeClick, syncClick, syncStatus, showSync, openExternal } from './offline.js';
+import { OFF, detect, wifiH, refreshInfo, homeClick, modeClick, syncClick, syncStatus, showSync, openExternal, inApp, appNew, appGo, appInternet, wifiCount, xferUp, xferDown } from './offline.js';
 import { openGame, closeGame, current, gameClick, rulesForm, rulesTxt, setTab, scoreTiles } from './game.js';
 
 let MINE = []; let homeTab = 'live'; let mineT = null;
@@ -18,6 +18,7 @@ function go() {
   if ((m = r.match(/^\/c\/([a-z0-9]{6,16})\/([a-z0-9]{6,16})\/([A-Za-z0-9_-]{20,})$/))) { if (!entry(m[1])) addGame({ gid: m[1], mid: m[2], token: m[3], title: 'Partie' }); history.replaceState(null, '', '#/g/' + m[1] + '/jeu'); toast('Partie ajoutée sur cet appareil'); return go(); }
   if ((m = r.match(/^\/j\/([a-z0-9]{6,16})$/))) return joinScreen(m[1]);
   if ((m = r.match(/^\/reset\/([A-Za-z0-9_-]{20,})$/))) return resetScreen(m[1]);
+  if (r === '/encours' && appNew() && SPCApp.current) { location.replace(OFF.app ? '#/local' : '#/'); SPCApp.current(); return; }
   if (r === '/encours') { const l = lastGame(); if (l && entry(l)) { location.replace('#/g/' + l + '/jeu'); return; } toast('Aucune partie récente : crée-en une ou rejoins tes amis.'); location.replace('#/'); return; }
   if (r === '/nouvelle') return newScreen();
   if (r === '/local') return localScreen();
@@ -25,28 +26,31 @@ function go() {
   if (r === '/compte') { location.replace('#/profil/compte'); return; }
   if (r === '/profil') return profileHome();
   if ((m = r.match(/^\/profil\/(\w+)$/))) return profilePage(m[1]);
+  if (OFF.app) { location.replace('#/local'); return; }
   homeScreen();
 }
 addEventListener('hashchange', go);
 
 /* ================= coquille de l'accueil (comme Cuenta mi !) ================= */
-const NAV = () => [['#/', 'En ligne', IC.list, 'home'], ['#/encours', 'En cours', IC.cards, 'encours'], ['#/local', 'Sans Internet', IC.wifi, 'local'], ['#/wifi', 'Wi-Fi', IC.qr, 'wifi']];
-function wifiCount() { return OFF.app ? ((OFF.info && OFF.info.clients) || 1) : 3; }
+/* onglets : dans l'appli, « En ligne » vit dans la vue du site, « Sans Internet » et « Wi-Fi » dans la vue du téléphone ; on bascule sans recharger */
+const NAV = () => { const inWeb = appNew() && !OFF.on, inLoc = OFF.app && appNew();
+  return [['#/', 'En ligne', IC.list, 'home', inLoc ? 'web:#/' : ''], ['#/encours', 'En cours', IC.cards, 'encours', ''], ['#/local', 'Sans Internet', IC.wifi, 'local', inWeb ? 'local:#/local' : ''], ['#/wifi', 'Wi-Fi', IC.qr, 'wifi', inWeb ? 'local:#/wifi' : '']]; };
 function shell(title, body, navOn, sub, backTo) {
   clearInterval(mineT); applyTheme();
   const chip = navOn && navOn !== 'profil' ? `<a class=mechip href="#/profil" aria-label="Mon profil et mon compte">${avHTML(myAv())}<span>${esc(myName())}</span></a>` : '';
   $('#home').innerHTML = `<div class=hh>${navOn && navOn !== 'profil' ? '' : `<a class=ic href="${backTo || '#/'}" aria-label="Retour">${icon(IC.back, 24)}</a>`}<div style="flex:1;min-width:0"><h1>${title}</h1>${sub ? `<small>${sub}</small>` : ''}</div>${chip}</div><div class=pad id=hb>${body}</div>
-  ${navOn ? `<nav class=bn aria-label="Navigation principale">${NAV().filter(x => x[3] !== 'wifi' || showWifiTab()).map(([h, l, ic, k]) => `<a href="${h}" class="${navOn === k ? 'on' : ''}">${icon(ic, 24)}<span>${l}</span>${k === 'wifi' ? `<i class=bdg>${wifiCount()}</i>` : ''}</a>`).join('')}</nav>` : ''}`;
+  ${navOn ? `<nav class=bn aria-label="Navigation principale">${NAV().filter(x => x[3] !== 'wifi' || showWifiTab()).map(([h, l, ic, k, app]) => `<a href="${h}" class="${navOn === k ? 'on' : ''}"${app ? ` data-a="appgo" data-v="${app}"` : ''}>${icon(ic, 24)}<span>${l}</span>${k === 'wifi' && wifiCount() ? `<i class=bdg>${wifiCount()}</i>` : ''}</a>`).join('')}</nav>` : ''}`;
   $('#home').scrollTop = 0;
 }
 /* l'onglet Wi-Fi n'existe que dans l'appli ; dans la version web il est montré en aperçu pour valider l'ergonomie */
-const PREVIEW_APP = true;
-const showWifiTab = () => OFF.app || PREVIEW_APP;
+const PREVIEW_APP = false;
+const showWifiTab = () => OFF.app || inApp() || PREVIEW_APP;
 
 /* ================= mes parties en ligne ================= */
 async function refreshMine() {
   if (!GL.length) { MINE = []; return; }
-  try { const r = await api('POST', '/mine', { tokens: GL.map(g => g.token) }); MINE = r.games.map(x => Object.assign({}, x, { e: GL[x.i] })); autoArchive(); }
+  try { const r = await api('POST', '/mine', { tokens: GL.map(g => g.token) }); MINE = r.games.map(x => Object.assign({}, x, { e: GL[x.i] })); autoArchive();
+    if (OFF.app && appNew() && SPCApp.addOnline) for (const x of MINE) if (x.moved && x.url && /^https?:\/\/[^/]+\/#\/c\//.test(x.url) && x.e && !x.e.pushed) { try { SPCApp.addOnline(x.url, x.title || 'Partie'); x.e.pushed = 1; saveGL(); } catch (e) {} } }
   catch (e) { if (!MINE.length) MINE = GL.map(g => ({ e: g, gid: g.gid, title: g.title, offline: true })); }
 }
 /* archivage automatique des parties terminées (réglage du profil) */
@@ -63,28 +67,34 @@ function gameCard(x) {
     <button class=ic data-a="gmenu" data-g="${esc(x.gid)}" aria-label="Plus d’options">${icon(IC.dots)}</button></div>`;
 }
 function homeScreen() {
-  const local = OFF.on;
-  shell(local ? 'Parties sur ce téléphone' : 'Mes parties', '<div class=m style="padding:20px;text-align:center">Chargement…</div>', 'home', local ? 'Sans Internet' : 'Coinche entre amis');
+  const local = OFF.on, R = local ? '/local' : '/';
+  shell(local ? 'Parties sans Internet' : 'Mes parties en ligne', '<div class=m style="padding:20px;text-align:center">Chargement…</div>', local ? 'local' : 'home', local ? 'Sur ce téléphone' : 'Coinche entre amis');
   const draw = () => {
-    if (route() !== '/' && route() !== '') return;
+    if (route() !== R && !(R === '/' && route() === '')) return;
     const gone = MINE.filter(x => x.gone), live = MINE.filter(x => !x.gone && !x.archived && !x.deleted && !x.moved), arch = MINE.filter(x => !x.gone && (x.archived || x.deleted || x.moved));
     const open = homeScreen.openArch ? ' open' : '';
-    setHTML($('#hb'), `${local ? homeCard() : ''}${live.length ? live.map(gameCard).join('') : '<div class="c empty"><div class=m>Aucune partie en cours. Crée une partie et invite tes amis, ou joue contre 3 IA.</div></div>'}
+    setHTML($('#hb'), `${local && !(OFF.info && OFF.info.hotspot && OFF.info.hotspot.on) && !(OFF.info && (OFF.info.ips || []).length) ? `<div class="c offc"><b>Pas encore de réseau pour les autres joueurs</b><div class=m>Crée le Wi-Fi local dans l’onglet Wi-Fi : tes amis le rejoignent avec un QR code.</div><a class="b s p" href="#/wifi" style="margin-top:8px">Onglet Wi-Fi</a></div>` : ''}${live.length ? live.map(gameCard).join('') : `<div class="c empty"><div class=m>${local ? 'Aucune partie sur ce téléphone. Crée une partie : tes amis la rejoignent par le Wi-Fi local, sans Internet.' : 'Aucune partie en cours. Crée une partie et invite tes amis, ou joue contre 3 IA.'}</div></div>`}
       ${arch.length ? `<details class=archs${open}><summary>Archivées et transférées (${arch.length})</summary>${arch.map(gameCard).join('')}</details>` : ''}
       ${gone.length ? `<div class=m style="text-align:center;margin-top:8px">${gone.length} partie(s) n’existe(nt) plus. <button class=lnk data-a="cleangone">Les retirer</button></div>` : ''}
       <div class=fabs><a class="b p fabb" href="#/nouvelle">${icon(IC.plus)}<span>Nouvelle partie</span></a><button class="b fabb" data-a="joincode">${icon(IC.link)}<span>Rejoindre</span></button></div>`);
     const d = $('#hb details'); if (d) d.ontoggle = () => { homeScreen.openArch = d.open; };
   };
   refreshMine().then(draw); if (MINE.length) draw();
-  mineT = setInterval(() => { if (!document.hidden && (route() === '/' || route() === '')) refreshMine().then(draw); }, 15000);
+  mineT = setInterval(() => { if (!document.hidden && (route() === R || (R === '/' && route() === ''))) refreshMine().then(draw); }, local ? 6000 : 15000);
 }
 /* onglet « Sans Internet » : dans l'appli, les parties du téléphone ; sur le web, la présentation de l'appli + maquette */
 function localScreen() {
-  if (OFF.app) { location.replace('#/'); return; }
+  if (OFF.app) return homeScreen();
+  if (appNew()) { location.replace('#/'); appGo('local', '#/local'); return; }
   shell('Sans Internet', localMockH(), 'local', 'Avec l’appli Android');
 }
 function wifiScreen() {
-  if (OFF.app) { shell('Wi-Fi local', homeCard(), 'wifi', 'Partager le réseau de ce téléphone'); return; }
+  if (OFF.app) {
+    shell('Wi-Fi local', wifiH(), 'wifi', 'Partager le réseau de ce téléphone');
+    mineT = setInterval(() => { if (route() !== '/wifi') return; refreshInfo().then(() => { setHTML($('#hb'), wifiH()); const b = $('.bn .bdg'); if (b) b.textContent = wifiCount(); }); }, 4000);
+    return;
+  }
+  if (appNew()) { location.replace('#/'); appGo('local', '#/wifi'); return; }
   shell('Wi-Fi local', wifiMockH(), 'wifi', 'Partager le réseau de ce téléphone');
 }
 /* « … » d'une partie : archiver, renommer… et, dans l'appli, passer sans Internet */
@@ -93,7 +103,8 @@ function gameMenu(gid) {
   if (x.moved) { sheet(`<h2>${esc(x.title || 'Partie')}</h2><p class=m>Cette partie a été transférée.</p><div class=col>${OFF.app ? `<button class="b p w" data-a="synclinks" data-g="${esc(gid)}">Liens des joueurs</button>` : ''}${x.url ? `<button class="b w" data-a="openon" data-u="${esc(x.url)}">Ouvrir ma partie transférée</button>` : ''}<button class="b w d" data-a="gforget" data-g="${esc(gid)}">Retirer de ma liste</button><button class="b w" data-a="shx">Fermer</button></div>`); return; }
   sheet(`<h2>${esc(x.title || 'Partie')}</h2><div class=col>${x.deleted ? '<div class=m style="margin-bottom:6px">Cette partie a été supprimée par son organisateur.</div>' : `<a class="b w" href="#/g/${esc(gid)}">Ouvrir</a>
     ${adm ? `<button class="b w" data-a="grename" data-g="${esc(gid)}">Renommer</button>` : ''}
-    ${adm && !OFF.on ? `<button class="b w" data-a="${OFF.app ? 'tolocalg' : 'mktransfer'}" data-g="${esc(gid)}" data-k="down" data-v="${esc(x.title || '')}">${icon(IC.swap, 18)} Passer la partie sans Internet${OFF.app ? '' : ' <small class=m>(appli)</small>'}</button>` : ''}
+    ${adm && !OFF.on ? `<button class="b w" data-a="${appNew() ? 'xferdown' : 'mktransfer'}" data-g="${esc(gid)}" data-k="down" data-v="${esc(x.title || '')}">${icon(IC.swap, 18)} Passer la partie sans Internet${appNew() ? '' : ' <small class=m>(appli)</small>'}</button>` : ''}
+    ${adm && OFF.app ? `<button class="b w" data-a="xferup" data-g="${esc(gid)}" data-v="${esc(x.title || '')}">${icon(IC.swap, 18)} Passer la partie en ligne</button><button class="b w" data-a="loclinks2" data-g="${esc(gid)}">Liens des joueurs (Wi-Fi)</button>` : ''}
     <button class="b w" data-a="garch" data-g="${esc(gid)}" data-v="${x.archived ? 0 : 1}">${x.archived ? 'Désarchiver' : 'Archiver'}</button>`}
     ${adm ? `<button class="b w d" data-a="gdel" data-g="${esc(gid)}">Supprimer la partie (pour tous)</button>` : `<button class="b w d" data-a="gforget" data-g="${esc(gid)}">Retirer de ma liste</button>`}<button class="b w" data-a="shx">Fermer</button></div>`);
 }
@@ -324,8 +335,9 @@ function resetScreen(tok) {
 /* ================= clics ================= */
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
+  if (a === 'appgo') e.preventDefault();
   if (a === 'shx') { closeSheet(); return; }
-  if (a === 'home') { location.hash = '#/'; return; }
+  if (a === 'home') { location.hash = OFF.app ? '#/local' : '#/'; return; }
   if (a === 'forget') { dropGame(b.dataset.g); closeSheet(); location.hash = '#/'; return; }
   if (syncClick(a, b)) return;
   if (modeClick(a)) return;
@@ -333,6 +345,16 @@ document.addEventListener('click', async e => {
   if (current() && !$('#game').hidden) { if (a === 'prof') { location.hash = '#/profil'; return; } if (await gameClick(a, b)) return; }
   if (a === 'mktransfer' || a === 'mkclose') { mockClick(a, b); return; }
   if (mockClick(a, b)) return;
+  switch (a) {
+    case 'appgo': { const [m, h] = b.dataset.v.split(/:(.*)/); appGo(m, h); return; }
+    case 'xferdown': { const g = entry(b.dataset.g); closeSheet(); if (g) xferDown(g, b.dataset.v); return; }
+    case 'xferup': closeSheet(); xferUp(b.dataset.g, b.dataset.v).then(() => { if (route() === '/local') homeScreen(); }); return;
+    case 'xclose': document.querySelectorAll('.xfer').forEach(x => x.remove()); if (route() === '/local' || route() === '/') { await refreshMine(); homeScreen(); } return;
+    case 'xlinks': { document.querySelectorAll('.xfer').forEach(x => x.remove()); const st = await syncStatus(b.dataset.g); if (st) showSync(st, st.title); return; }
+    case 'xopenweb': { document.querySelectorAll('.xfer').forEach(x => x.remove()); const st = await syncStatus(b.dataset.g), e = entry(b.dataset.g), l = st && (st.links || []).find(y => e && y.mid === e.mid); if (l) openExternal(l.url); return; }
+    case 'xopenlocal': document.querySelectorAll('.xfer').forEach(x => x.remove()); appGo('local', b.dataset.g ? `#/g/${b.dataset.g}/jeu` : '#/local'); await refreshMine(); homeScreen(); return;
+    case 'loclinks2': { closeSheet(); const { localLinks } = await import('./offline.js'); const x = MINE.find(y => y.gid === b.dataset.g); localLinks(b.dataset.g, x && x.title); return; }
+  }
   const pd = () => profilePage.draw && profilePage.draw();
   switch (a) {
     case 'setaisk': P.aiSkill = +b.dataset.v; saveP(); pd(); break;
@@ -389,6 +411,8 @@ document.addEventListener('click', async e => {
 /* ================= démarrage ================= */
 applyTheme(); document.documentElement.style.setProperty('--back', backCSS(profBack()));
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});
+/* appelé par l'appli : une partie passée d'une vue à l'autre arrive dans la liste */
+window.SPC_addGame = g => { try { if (!g || !g.gid || !g.token) return; addGame({ gid: g.gid, mid: g.mid, token: g.token, title: g.title || 'Partie' }); if (route() === '/' || route() === '' || route() === '/local') refreshMine().then(homeScreen); } catch (e) {} };
 detect().then(() => {
   if (!OFF.on) vaultPull().then(ch => { if (ch && (route() === '/' || route() === '')) refreshMine().then(homeScreen); });
   go();

@@ -50,7 +50,7 @@ public final class Api {
     static HttpError E(int s, String c) { return new HttpError(s, c); }
 
     /* ================= données ================= */
-    static final class Member { String id, name, av, role; long joinedAt, seenAt; boolean archived, quit; int media; }
+    static final class Member { String id, name, av, role, ip; long joinedAt, seenAt; boolean archived, quit; int media; }
     static final class Rtc { long id; String from, to, data; long at; }
     static final class Act { long id; String mid; int seat; String role, data, res; long at; boolean done; }
     static final class Chat { long id; String mid, text; long at; }
@@ -74,6 +74,7 @@ public final class Api {
     final File file; final Platform platform; final SecureRandom rnd = new SecureRandom();
     volatile boolean dirty; volatile boolean alive = true; public volatile int port = 8080;
     final Object syncWake = new Object();
+    final Map<String, Long> ipSeen = new java.util.concurrent.ConcurrentHashMap<>();
 
     final String onlineDefault;
     public Api(File dataFile, Platform p) { this(dataFile, p, ""); }
@@ -195,7 +196,7 @@ public final class Api {
 
     /* ================= requêtes ================= */
     public static final class Req {
-        public String method, path; public Map<String, String> query = new HashMap<>(); public Object body; public String token = ""; public boolean loopback;
+        public String method, path, ip = ""; public Map<String, String> query = new HashMap<>(); public Object body; public String token = ""; public boolean loopback;
         Map<String, Object> b() { Map<String, Object> m = map(body); return m == null ? new HashMap<>() : m; }
         String q(String k, String d) { String v = query.get(k); return v == null ? d : v; }
     }
@@ -312,7 +313,7 @@ public final class Api {
                 long v = lng(r.q("v", "0"), 0), m = lng(r.q("m", "0"), 0), cs = lng(r.q("c", "0"), 0), a = lng(r.q("a", "0"), 0), rr = lng(r.q("r", "-1"), -1);
                 boolean h = "1".equals(r.q("h", "")), pend = "1".equals(r.q("p", "")), wantState = "1".equals(r.q("s", "1"));
                 long wait = "1".equals(r.q("w", "")) ? LONGPOLL * 1000L : 0; long deadline = now() + wait; long xc = lng(r.q("x", "-1"), -1);
-                Member mem = g.member(me); long n = now(); if (mem != null && n - mem.seenAt > 15000) mem.seenAt = n;
+                Member mem = g.member(me); long n = now(); if (mem != null && n - mem.seenAt > 15000) mem.seenAt = n; if (mem != null) { mem.ip = r.loopback ? "" : r.ip; ipSeen.put(r.loopback ? "" : r.ip, n); }
                 long hostTouch = 0; Integer seat; boolean isHost;
                 while (true) {
                     if (g.deletedAt > 0) throw E(410, "game_deleted");
@@ -516,10 +517,18 @@ public final class Api {
     /* ================= Wi-Fi local et informations pour l'accueil ================= */
     /** des transferts attendent encore Internet (le serveur doit rester allumé) */
     public boolean pendingSyncs() { synchronized (lock) { for (Game g : games.values()) if (g.sync != null && !"done".equals(g.sync.get("status")) && g.deletedAt == 0) return true; } return false; }
+    /** appareils qui jouent sur ce téléphone (vus depuis 30 s), avec les pseudos ; ce téléphone en premier */
+    public List<Object> clients() {
+        long lim = now() - 30000; Map<String, List<Object>> by = new LinkedHashMap<>(); by.put("", new ArrayList<>());
+        synchronized (lock) { for (Game g : games.values()) for (Member m : g.members) if (m.seenAt > lim && m.ip != null && !m.quit) { List<Object> l = by.computeIfAbsent(m.ip, k -> new ArrayList<>()); if (!l.contains(m.name)) l.add(m.name); } }
+        for (Map.Entry<String, Long> e : ipSeen.entrySet()) if (e.getValue() > lim) by.computeIfAbsent(e.getKey(), k -> new ArrayList<>());
+        List<Object> out = new ArrayList<>(); for (Map.Entry<String, List<Object>> e : by.entrySet()) out.add(o("ip", e.getKey(), "me", e.getKey().isEmpty(), "names", e.getValue()));
+        return out;
+    }
     String online() { String u = str(settings.get("online")); return u.isEmpty() ? onlineDefault : u; }
     Map<String, Object> info() {
         Map<String, Object> hs = platform == null ? o("on", false) : platform.hotspot();
-        return o("app", true, "port", (long) port, "ips", Net.lanIps(), "hotspot", hs, "online", online(), "internet", platform != null && platform.internet());
+        return o("app", true, "port", (long) port, "ips", Net.lanIps(), "hotspot", hs, "online", online(), "internet", platform != null && platform.internet(), "clients", clients());
     }
 
     /* ================= transfert vers le site en ligne ================= */
@@ -592,11 +601,14 @@ public final class Api {
     static String readAll(InputStream is) throws java.io.IOException { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] buf = new byte[16384]; int n; while ((n = is.read(buf)) > 0) o.write(buf, 0, n); is.close(); return new String(o.toByteArray(), StandardCharsets.UTF_8); }
 
     /** Partie du site emportée sur ce téléphone : export (jeton de l'organisateur), import local, puis le site renvoie chacun vers le Wi-Fi local. */
-    public Map<String, Object> fromOnline(String online, String ogid, String omid, String token) throws Exception {
-        online = online.replaceAll("/+$", "");
+    public interface Progress { void step(int i); }
+    public Map<String, Object> fromOnline(String online, String ogid, String omid, String token) throws Exception { return fromOnline(online, ogid, omid, token, null); }
+    public Map<String, Object> fromOnline(String online, String ogid, String omid, String token, Progress pr) throws Exception {
+        online = online.replaceAll("/+$", ""); if (pr != null) pr.step(0);
         Map<String, Object> ex = map(Json.parse(http("GET", online + "/api/v1/g/" + ogid + "/export", null, token)));
         if (ex == null) throw new Exception("réponse inattendue du site");
-        Map<String, Object> res; synchronized (lock) { res = importGame(ex); }
+        if (pr != null) pr.step(1); Map<String, Object> res; synchronized (lock) { res = importGame(ex); }
+        if (pr != null) pr.step(2);
         String lgid = str(res.get("gid")), lmid = null, ltok = null; List<Object> ips = Net.lanIps();
         String base = ips.isEmpty() ? null : "http://" + ips.get(0) + ":" + port; Map<String, Object> links = new LinkedHashMap<>();
         for (Object x : list(res.get("members"))) {
@@ -604,11 +616,12 @@ public final class Api {
             if (lid.equals(omid)) { lmid = mid; ltok = tk; }
             if (base != null) links.put(lid, base + "/#/c/" + lgid + "/" + mid + "/" + tk);
         }
+        if (pr != null) pr.step(3);
         try { http("POST", online + "/api/v1/g/" + ogid + "/moved", write(o("links", links)), token); }
         catch (Exception e) { synchronized (lock) { games.remove(lgid); changed(); } throw e; }
         if (lmid == null) throw new Exception("joueur introuvable");
         synchronized (lock) { Game g = games.get(lgid); if (g != null) g.status = str(ex.get("status")).equals("lobby") ? "lobby" : "play"; changed(); }
-        return o("gid", lgid, "mid", lmid, "token", ltok);
+        return o("gid", lgid, "mid", lmid, "token", ltok, "title", str(ex.get("title")));
     }
 
     /* ================= sauvegarde ================= */

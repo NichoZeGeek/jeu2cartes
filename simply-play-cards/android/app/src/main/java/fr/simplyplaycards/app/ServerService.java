@@ -63,7 +63,7 @@ public final class ServerService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, ServerService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, "server").setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .setContentTitle("Simply Play Cards").setContentText("Ce téléphone sert la partie aux autres joueurs.")
+                .setContentTitle("Simply Play Cards").setContentText("Parties sans Internet prêtes sur ce téléphone.")
                 .setContentIntent(pi).setOngoing(true)
                 .addAction(new Notification.Action.Builder(null, "Arrêter", stop).build()).build();
     }

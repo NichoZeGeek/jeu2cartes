@@ -19,6 +19,7 @@ import android.print.PrintManager;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
+import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -29,6 +30,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import org.json.JSONObject;
@@ -37,19 +39,23 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import fr.simplyplaycards.server.Api;
 
 /**
- * L'appli a deux modes :
- *  - en ligne : le site Simply Play Cards (toujours à jour), comme dans un navigateur ;
- *  - sans Internet : le jeu servi par ce téléphone (http://127.0.0.1:8080), qui peut créer un Wi-Fi local.
+ * Deux vues ouvertes en même temps, pour passer de l'une à l'autre sans attendre :
+ *  - « web » : le site Simply Play Cards (parties en ligne, toujours à jour) ;
+ *  - « local » : le jeu servi par ce téléphone (parties sans Internet, Wi-Fi local).
  */
 public final class MainActivity extends Activity {
     static final String ONLINE = BuildConfig.ONLINE_URL;
-    private WebView web; private final Handler ui = new Handler(Looper.getMainLooper());
+    static final Pattern CONN = Pattern.compile("#/c/([a-z0-9]{6,16})/([a-z0-9]{6,16})/([A-Za-z0-9_-]{20,})");
+    private WebView webOn, webLoc; private boolean onLoaded; private String mode = "web";
+    private final Handler ui = new Handler(Looper.getMainLooper());
     private ValueCallback<Uri[]> fileCb; private boolean wantHotspot; private PermissionRequest pendingPerm;
-    private String mode; private SharedPreferences prefs;
+    private SharedPreferences prefs;
     private static final int REQ_FILE = 7, REQ_PERM_HS = 8, REQ_NOTIF = 9, REQ_MEDIA = 10;
 
     @Override protected void onCreate(Bundle b) {
@@ -58,33 +64,50 @@ public final class MainActivity extends Activity {
         prefs = getSharedPreferences("spc", MODE_PRIVATE);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+        startForegroundService(new Intent(this, ServerService.class));
+        FrameLayout root = new FrameLayout(this);
+        webOn = makeWeb("web"); webLoc = makeWeb("local");
+        root.addView(webLoc); root.addView(webOn); setContentView(root);
+        ServerService.listener = () -> ui.post(() -> {
+            if (ServerService.port == 0) { if (!ServerService.hasInternet(this)) finish(); return; }
+            if (!onLoaded && ServerService.hasInternet(this)) loadOnline();
+            for (WebView w : new WebView[]{webOn, webLoc}) w.evaluateJavascript("window.SPC_onNet&&window.SPC_onNet()", null);
+        });
+        loadLocal(0);
+        boolean net = ServerService.hasInternet(this);
+        if (net) loadOnline();
+        String m = prefs.getString("mode", net ? "web" : "local");
+        show(net ? m : "local", null);
+        if (!net) Toast.makeText(this, "Pas d’Internet : parties sans Internet", Toast.LENGTH_SHORT).show();
+    }
 
-        web = new WebView(this);
-        WebSettings s = web.getSettings();
+    private WebView makeWeb(String which) {
+        WebView w = new WebView(this);
+        WebSettings s = w.getSettings();
         s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false); s.setAllowFileAccess(false); s.setAllowContentAccess(true);
         s.setUserAgentString(s.getUserAgentString() + " SimplyPlayCardsApp/" + BuildConfig.VERSION_NAME);
-        web.addJavascriptInterface(new Bridge(), "SPCApp");
-        web.setWebViewClient(new WebViewClient() {
+        w.addJavascriptInterface(new Bridge(which), "SPCApp");
+        w.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl(); String h = u.getHost();
-                if ("127.0.0.1".equals(h) || "localhost".equals(h) || Uri.parse(ONLINE).getHost().equals(h)) return false;
+                if ("local".equals(which) && ("127.0.0.1".equals(h) || "localhost".equals(h))) return false;
+                if ("web".equals(which) && Uri.parse(ONLINE).getHost().equals(h)) return false;
                 openExternal(u.toString()); return true;
             }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-                if (r.isForMainFrame() && "web".equals(mode)) ui.post(() -> {
-                    Toast.makeText(MainActivity.this, "Pas d’accès au site : passage en mode sans Internet.", Toast.LENGTH_LONG).show();
-                    setMode("local", null);
+                if ("web".equals(which) && r.isForMainFrame()) ui.post(() -> {
+                    onLoaded = false;
+                    if ("web".equals(mode)) { Toast.makeText(MainActivity.this, "Site injoignable : parties sans Internet", Toast.LENGTH_LONG).show(); show("local", null); }
                 });
             }
         });
-        web.setWebChromeClient(new WebChromeClient() {
+        w.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (fileCb != null) fileCb.onReceiveValue(null); fileCb = cb;
                 try { startActivityForResult(p.createIntent(), REQ_FILE); } catch (ActivityNotFoundException e) { fileCb = null; return false; }
                 return true;
             }
-            /* micro et caméra pour l'audio/vidéo entre joueurs */
             @Override public void onPermissionRequest(PermissionRequest req) {
                 ui.post(() -> {
                     List<String> need = new ArrayList<>();
@@ -98,39 +121,44 @@ public final class MainActivity extends Activity {
                 });
             }
         });
-        setContentView(web);
-        ServerService.listener = () -> ui.post(() -> {
-            if ("local".equals(mode) && ServerService.port == 0) { if (ServerService.hasInternet(this)) setMode("web", null); else finish(); return; }
-            web.evaluateJavascript("window.SPC_onNet&&window.SPC_onNet()", null);
-        });
-        String m = prefs.getString("mode", null);
-        if (m == null) m = ServerService.hasInternet(this) ? "web" : "local";
-        if ("web".equals(m) && !ServerService.hasInternet(this)) m = "local";
-        setMode(m, null);
+        return w;
     }
-
-    /** change de mode ; path = adresse à ouvrir dans ce mode (ex. lien de connexion) */
-    void setMode(String m, String path) {
-        mode = m; prefs.edit().putString("mode", m).apply();
-        if ("local".equals(m)) {
-            startForegroundService(new Intent(this, ServerService.class));
-            loadLocal(path == null ? "/" : path, 0);
-        } else {
-            Api a = ServerService.api;
-            if (a != null && !a.pendingSyncs()) stopService(new Intent(this, ServerService.class));
-            web.loadUrl(path != null && path.startsWith("http") ? path : ONLINE + (path == null ? "/" : path));
-        }
-    }
-    private void loadLocal(String path, int tries) {
+    private void loadOnline() { onLoaded = true; webOn.loadUrl(ONLINE + "/"); }
+    private void loadLocal(int tries) {
         int p = ServerService.port;
-        if (p > 0) { web.loadUrl("http://127.0.0.1:" + p + path); return; }
-        if (tries > 60) { Toast.makeText(this, "Le serveur du jeu n’a pas pu démarrer.", Toast.LENGTH_LONG).show(); return; }
-        ui.postDelayed(() -> loadLocal(path, tries + 1), 100);
+        if (p > 0) { webLoc.loadUrl("http://127.0.0.1:" + p + "/#/local"); return; }
+        if (tries > 80) { Toast.makeText(this, "Le serveur du jeu n’a pas pu démarrer.", Toast.LENGTH_LONG).show(); return; }
+        ui.postDelayed(() -> loadLocal(tries + 1), 100);
+    }
+    private WebView cur() { return "local".equals(mode) ? webLoc : webOn; }
+
+    /** affiche une des deux vues (instantané : les deux restent ouvertes) ; hash = écran à ouvrir dans cette vue */
+    void show(String m, String hash) {
+        if ("web".equals(m) && !onLoaded) {
+            if (!ServerService.hasInternet(this)) { Toast.makeText(this, "Pas d’Internet : les parties en ligne reviendront avec le réseau.", Toast.LENGTH_LONG).show(); m = "local"; }
+            else loadOnline();
+        }
+        mode = m; prefs.edit().putString("mode", m).apply();
+        webOn.setVisibility("web".equals(m) ? View.VISIBLE : View.INVISIBLE);
+        webLoc.setVisibility("local".equals(m) ? View.VISIBLE : View.INVISIBLE);
+        if (hash != null && !hash.isEmpty()) cur().evaluateJavascript("location.hash=" + JSONObject.quote(hash), null);
+        cur().requestFocus();
+    }
+    /* une partie passée d'une vue à l'autre arrive dans la liste de l'autre vue */
+    private void addGameTo(WebView w, String gid, String mid, String token, String title) {
+        try {
+            JSONObject o = new JSONObject(); o.put("gid", gid); o.put("mid", mid); o.put("token", token); o.put("title", title == null ? "Partie" : title);
+            w.evaluateJavascript("window.SPC_addGame&&window.SPC_addGame(" + o + ")", null);
+        } catch (Exception e) { /* rien */ }
     }
 
-    @Override public void onBackPressed() { if (web != null && web.canGoBack()) web.goBack(); else moveTaskToBack(true); }
-    @Override protected void onDestroy() { ServerService.listener = null; super.onDestroy(); }
-
+    @Override public void onBackPressed() { WebView w = cur(); if (w.canGoBack()) w.goBack(); else moveTaskToBack(true); }
+    @Override protected void onDestroy() {
+        ServerService.listener = null; Api a = ServerService.api;
+        boolean busy = a != null && (a.pendingSyncs() || a.clients().size() > 1) || Hotspot.isOn();
+        if (!busy) stopService(new Intent(this, ServerService.class));
+        super.onDestroy();
+    }
     @Override protected void onActivityResult(int req, int res, Intent data) {
         if (req == REQ_FILE) { if (fileCb != null) fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data)); fileCb = null; return; }
         super.onActivityResult(req, res, data);
@@ -151,11 +179,16 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void notifyWeb() { ui.post(() -> web.evaluateJavascript("window.SPC_onNet&&window.SPC_onNet()", null)); }
-    private void jsToast(String t) { ui.post(() -> web.evaluateJavascript("import('/js/util.js').then(m=>m.toast(" + JSONObject.quote(t) + ",5000)).catch(()=>{})", null)); }
+    private void notifyWeb() { ui.post(() -> { for (WebView w : new WebView[]{webOn, webLoc}) w.evaluateJavascript("window.SPC_onNet&&window.SPC_onNet()", null); }); }
+    private void js(WebView w, String code) { ui.post(() -> w.evaluateJavascript(code, null)); }
     private void openExternal(String url) {
         Uri u = Uri.parse(url);
-        if (u.getHost() != null && u.getHost().equals(Uri.parse(ONLINE).getHost())) { setMode("web", url); return; }   // le site : dans l'appli
+        if (u.getHost() != null && u.getHost().equals(Uri.parse(ONLINE).getHost())) {   // le site : dans la vue en ligne
+            Matcher mm = CONN.matcher(url);
+            if (mm.find()) { addGameTo(webOn, mm.group(1), mm.group(2), mm.group(3), null); show("web", "#/g/" + mm.group(1) + "/jeu"); }
+            else show("web", u.getFragment() == null ? null : "#" + u.getFragment());
+            return;
+        }
         try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { Toast.makeText(this, url, Toast.LENGTH_LONG).show(); }
     }
     private void startHotspot() {
@@ -168,28 +201,45 @@ public final class MainActivity extends Activity {
         }
         Hotspot.start(this, this::notifyWeb);
     }
-    /* partie du site emportée sur ce téléphone */
+    /* partie du site emportée sur ce téléphone ; l'avancement s'affiche dans la pop-up de la vue en ligne */
     private void toLocal(String json) {
-        final String gid, mid, token;
-        try { JSONObject o = new JSONObject(json); gid = o.getString("gid"); mid = o.getString("mid"); token = o.getString("token"); }
-        catch (Exception e) { jsToast("Demande invalide."); return; }
-        startForegroundService(new Intent(this, ServerService.class));
+        final String gid, mid, token, title;
+        try { JSONObject o = new JSONObject(json); gid = o.getString("gid"); mid = o.getString("mid"); token = o.getString("token"); title = o.optString("title", "Partie"); }
+        catch (Exception e) { js(webOn, "window.SPC_xfer&&SPC_xfer({err:'Demande invalide.'})"); return; }
         new Thread(() -> {
             try {
                 for (int i = 0; i < 80 && ServerService.api == null; i++) Thread.sleep(100);
                 Api a = ServerService.api; if (a == null) throw new Exception("le serveur du téléphone n’a pas démarré");
-                Map<String, Object> r = a.fromOnline(ONLINE, gid, mid, token);
-                ui.post(() -> { Toast.makeText(this, "Partie emportée : crée le Wi-Fi local pour les autres joueurs.", Toast.LENGTH_LONG).show();
-                    setMode("local", "/#/c/" + r.get("gid") + "/" + r.get("mid") + "/" + r.get("token")); });
-            } catch (Exception e) { jsToast("Transfert impossible : " + e.getMessage()); }
+                Map<String, Object> r = a.fromOnline(ONLINE, gid, mid, token, i -> js(webOn, "window.SPC_xfer&&SPC_xfer({step:" + i + "})"));
+                String lg = String.valueOf(r.get("gid"));
+                ui.post(() -> {
+                    addGameTo(webLoc, lg, String.valueOf(r.get("mid")), String.valueOf(r.get("token")), title);
+                    webOn.evaluateJavascript("window.SPC_xfer&&SPC_xfer({done:true,gid:" + JSONObject.quote(lg) + "})", null);
+                });
+            } catch (Exception e) { js(webOn, "window.SPC_xfer&&SPC_xfer({err:" + JSONObject.quote(String.valueOf(e.getMessage())) + "})"); }
         }, "spc-tolocal").start();
     }
 
-    /** Fonctions appelées par la page (window.SPCApp). */
+    /** Fonctions appelées par les pages (window.SPCApp) ; chaque vue a la sienne. */
     final class Bridge {
+        final String which; Bridge(String w) { which = w; }
         @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
-        @JavascriptInterface public String mode() { return mode; }
-        @JavascriptInterface public void setMode(String m) { ui.post(() -> MainActivity.this.setMode("local".equals(m) ? "local" : "web", null)); }
+        @JavascriptInterface public String mode() { return which; }
+        @JavascriptInterface public void show(String m, String hash) { ui.post(() -> MainActivity.this.show("local".equals(m) ? "local" : "web", hash)); }
+        @JavascriptInterface public void setMode(String m) { show(m, null); }
+        @JavascriptInterface public boolean internet() { return ServerService.hasInternet(MainActivity.this); }
+        @JavascriptInterface public int wifiCount() { Api a = ServerService.api; return a == null ? 0 : a.clients().size(); }
+        @JavascriptInterface public void setLast(String gid) { prefs.edit().putString("last", which + ":" + gid).apply(); }
+        @JavascriptInterface public void current() {
+            ui.post(() -> {
+                String l = prefs.getString("last", null);
+                if (l == null) { Toast.makeText(MainActivity.this, "Aucune partie récente", Toast.LENGTH_SHORT).show(); return; }
+                String[] p = l.split(":", 2); MainActivity.this.show(p[0], "#/g/" + p[1] + "/jeu");
+            });
+        }
+        @JavascriptInterface public void addOnline(String url, String title) {
+            ui.post(() -> { Matcher mm = CONN.matcher(url); if (mm.find()) addGameTo(webOn, mm.group(1), mm.group(2), mm.group(3), title); });
+        }
         @JavascriptInterface public void toLocal(String json) { ui.post(() -> MainActivity.this.toLocal(json)); }
         @JavascriptInterface public void share(String title, String text, String url) {
             ui.post(() -> {
@@ -201,8 +251,8 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void print() {
             ui.post(() -> {
                 PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
-                String job = "Simply Play Cards";
-                pm.print(job, web.createPrintDocumentAdapter(job), new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
+                String job = "Simply Play Cards"; WebView w = "local".equals(which) ? webLoc : webOn;
+                pm.print(job, w.createPrintDocumentAdapter(job), new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
             });
         }
         @JavascriptInterface public void hotspot(boolean on) { ui.post(() -> { if (on) startHotspot(); else { Hotspot.stop(); notifyWeb(); } }); }

@@ -59,7 +59,7 @@ public final class WebServer {
                 if (len < 0 || len > max || h.containsKey("transfer-encoding")) { send(out, 413, "application/json; charset=utf-8", "{\"error\":\"too_big\"}".getBytes(), false, null); break; }
                 byte[] body = new byte[(int) len]; int got = 0; while (got < len) { int n = in.read(body, got, (int) len - got); if (n < 0) throw new IOException("eof"); got += n; }
                 if (isApi) {
-                    Api.Req r = new Api.Req(); r.method = method; r.path = path; r.loopback = loop;
+                    Api.Req r = new Api.Req(); r.method = method; r.path = path; r.loopback = loop; r.ip = s.getInetAddress().getHostAddress();
                     for (String kv : qs.split("&")) { if (kv.isEmpty()) continue; int e = kv.indexOf('='); try { r.query.put(URLDecoder.decode(e < 0 ? kv : kv.substring(0, e), "UTF-8"), e < 0 ? "" : URLDecoder.decode(kv.substring(e + 1), "UTF-8")); } catch (Exception x) {} }
                     String auth = h.getOrDefault("authorization", ""); r.token = auth.startsWith("Bearer ") ? auth.substring(7).trim() : "";
                     Object[] res;

@@ -35,6 +35,11 @@ Activez le certificat SSL (HTTPS) : il est nécessaire pour installer l'appli su
 ## Mises à jour
 Renvoyez les fichiers modifiés **sauf `api/config.php` et `api/acct_key.php`**. La base est mise à jour toute seule au premier appel.
 
+### 1.6.1 (16 décembre 2026)
+- Va avec l'appli Android 1.6 : les onglets « Sans Internet » et « Wi-Fi » font passer directement à la vue du téléphone, et les transferts se lancent depuis le « … » d'une partie, avec la pop-up d'avancement.
+- Sur le site seul (navigateur), l'onglet Wi-Fi est masqué ; « Sans Internet » présente l'appli.
+- Mise à jour : envoyer le zip par-dessus l'existant (dossier du site indiqué chez IONOS).
+
 ### 1.6 (15 décembre 2026)
 - Accueil comme Cuenta mi ! : onglets En ligne · En cours · Sans Internet · Wi-Fi, et avatar + pseudo en haut à droite pour le profil et le compte. Les onglets Sans Internet et Wi-Fi sont des maquettes cliquables de l'appli Android (bandeau « disponible uniquement dans l'application »).
 - Profil et compte en sous-menus : compte, pseudo et avatars (plusieurs photos gardées dans le compte), apparence (clair / sombre / automatique), dos des cartes (plusieurs images), IA, discussion et messages tout prêts, notifications, archivage, sauvegarde locale (fichier).

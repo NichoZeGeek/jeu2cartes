@@ -10,12 +10,12 @@ Deux versions du même jeu, avec les mêmes écrans :
 L'APK prête à installer se trouve dans les **Releases** du dépôt (`spc-apk-v…`). Elle est recompilée automatiquement par GitHub Actions
 (`.github/workflows/simply-play-cards-apk.yml`) à chaque changement dans `simply-play-cards/`.
 
-## Les deux modes de l'appli
+## Les deux vues de l'appli (ouvertes en même temps)
 
-- **Mode en ligne** : l'appli affiche le site (`https://simply-play-cards.letusgeek.com`, réglé dans `android/app/build.gradle`), toujours à jour.
-- **Mode sans Internet** : le téléphone sert le jeu lui-même, sur son Wi-Fi local.
+- **En ligne** : le site (`https://simply-play-cards.letusgeek.com`, réglé dans `android/app/build.gradle`), toujours à jour.
+- **Sans Internet** et **Wi-Fi** : le jeu servi par le téléphone lui-même, sur son Wi-Fi local, avec le nombre d'appareils connectés.
 
-On passe de l'un à l'autre par le bouton en haut de l'accueil. Sans Internet au démarrage, l'appli s'ouvre en mode sans Internet.
+Les deux vues restent chargées : les onglets du bas passent de l'une à l'autre instantanément. « En cours » rouvre la dernière partie, où qu'elle soit. Sans Internet au démarrage, l'appli s'ouvre sur les parties sans Internet.
 
 ## Jouer sans Internet
 
@@ -29,8 +29,8 @@ On passe de l'un à l'autre par le bouton en haut de l'accueil. Sans Internet au
 
 ## Passer une partie d'un mode à l'autre
 
-- **Du site vers le téléphone** (avant de prendre l'avion) : dans l'appli en mode en ligne, partie › Joueurs › **« Emporter la partie sans Internet »**. La partie continue sur le téléphone ; les autres joueurs voient un message et, sur le Wi-Fi du téléphone, scannent leur QR code (Joueurs › « Liens des joueurs (Wi-Fi) »).
-- **Du téléphone vers le site** : partie › Joueurs › **« Transférer la partie en ligne »**, à tout moment, même sans réseau : la demande attend.
+- **Du site vers le téléphone** (avant de prendre l'avion) : dans l'appli, « … » de la partie › **« Passer la partie sans Internet »** (une pop-up montre l'avancement). La partie continue sur le téléphone ; les autres joueurs voient un message et, sur le Wi-Fi du téléphone, scannent leur QR code (Joueurs › « Liens des joueurs (Wi-Fi) »).
+- **Du téléphone vers le site** : « … » de la partie › **« Passer la partie en ligne »**, à tout moment, même sans réseau : la demande attend.
 - Dès qu'Internet est disponible, l'appli envoie la partie (joueurs, scores, manche en cours, discussion) au site.
   La partie locale s'arrête et **chaque joueur reçoit son lien personnel** (QR code, copier, envoyer) pour continuer en ligne,
   chacun chez soi. Les invités encore connectés au Wi-Fi local voient directement leur lien.

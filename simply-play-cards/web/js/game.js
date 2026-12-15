@@ -30,6 +30,7 @@ function aiCompute(st, p, cfg) {
 /* ================= ouverture / fermeture ================= */
 export function openGame(gid, tab) {
   const e = entry(gid); if (!e) return false;
+  try { if (window.SPCApp && SPCApp.setLast) SPCApp.setLast(gid); } catch (x) {}
   if (G && G.gid === gid) { if (tab) G.tab = tab; showTab(); return true; }
   closeGame();
   G = { gid, e, alive: true, tab: tab || 'jeu', M: { ver: 0, mver: 0, cseq: 0, status: '', host: false, seat: null, meta: null, seats: null, members: [], pub: null, rseq: 0 },
