@@ -363,7 +363,10 @@ function ctlR() {
     const L = v.legal || {}, b = v.bid;
     if (v.phase === 'prep') {
       if (L.shuffle) h = `<div class=hd><b>Tu donnes : mélange le paquet</b></div><div class=acts><button class=b data-a="shuf" data-v="rf">Mélange américain</button><button class=b data-a="shuf" data-v="ov">À la française</button></div>`;
-      else if (L.cut) h = `<div class=hd><b>${esc(nameOf(v.dealer))} donne : coupe le paquet</b><span class=m id=cutv>${G.cutK} cartes</span></div><input type=range id=cutr min="4" max="28" value="${G.cutK}" aria-label="Nombre de cartes à couper"><div class=acts><button class="b p" data-a="cut">Couper</button></div>`;
+      else if (L.cut) h = `<div class=hd><b>${esc(nameOf(v.dealer))} donne : coupe le paquet</b><span class=m>pose le doigt sur la tranche</span></div>
+        <div class=cutrow><div id=cutdeck class=cdeck role=slider tabindex=0 aria-label="Endroit de la coupe : glisse le doigt sur la tranche, relâche pour couper" aria-valuemin="4" aria-valuemax="28" aria-valuenow="${G.cutK}" aria-valuetext="${G.cutK} cartes">${deckH()}</div>
+        <div class=cuttip>Glisse de haut en bas pour choisir où couper.<br>La coupe se fait quand tu relâches.</div></div>
+        <div class=acts><button class=b data-a="cutrand">Au hasard</button></div>`;
       else if (L.deal) h = `<div class=hd><b>Distribue les cartes</b><span class=m>par paquets</span></div><div class=acts>${(L.patterns || [[3, 2, 3]]).map((p, i) => `<button class="b${i ? '' : ' p'}" data-a="deal" data-v="${i}">${p.join('-')}</button>`).join('')}</div>`;
     } else if (v.phase === 'bid' && L.bid) {
       const vs = L.bid.values; if (G.bv == null || !vs.includes(G.bv)) G.bv = vs[0];
@@ -383,7 +386,7 @@ function ctlR() {
   el.classList.toggle('mini', !!(v && v.phase === 'bid' && v.bid && G.bidMin === v.round + ':' + v.bid.log.length));
   if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; } el.classList.toggle('wait', !!(G.posting && !G.H)); const fb = h ? `calc(var(--handh) + ${el.offsetHeight + 16}px)` : ''; $('#undob').style.bottom = fb;
   fistR(); const f = $('#fistb'); if (f) f.style.bottom = `calc(var(--handh) + ${(h ? el.offsetHeight : 0) + 16}px)`;
-  const cr = $('#cutr'); if (cr) cr.oninput = () => { G.cutK = +cr.value; $('#cutv').textContent = G.cutK + ' cartes'; };
+  cutBind();
 }
 const isAdmin = () => { const m = G && G.M.members.find(x => x.id === G.M.me); return !!(m && m.role === 'admin'); };
 
@@ -407,6 +410,41 @@ async function faro() { const h = NL / 2, A = OR.slice(0, h), B = OR.slice(h); A
   no.forEach((l, pos) => an(l, [T3(0, -14, pos * ZS + 16), T3(0, 0, pos * ZS)], 400, pos * 45)); await sleep(NL * 45 + 480); OR = no; }
 async function overhand() { let top = NL; const left = []; for (const g of [4, 3, 2, 3]) { const ids = OR.slice(top - g, top); ids.forEach((l, k) => an(l, [T3(0, 0, top * ZS + 40), T3(-125, -6, (left.length + k) * ZS + 40, -6), T3(-125, 0, (left.length + k) * ZS, -6)], 560)); left.push(...ids); top -= g; await sleep(680); }
   left.forEach((l, k) => an(l, [T3(-125, 0, k * ZS + 20, -3), T3(0, 0, k * ZS)], 520)); await sleep(700); OR = left; }
+/* ---------- 1.7 : couper en touchant la tranche du paquet ---------- */
+const DECKN = 32, SLH = 9;
+/* petit paquet en 3D dans le panneau (même rendu que celui du tapis) */
+const deckH = () => `<div class=cdscn>${Array.from({ length: 10 }, (_, i) => `<div class=cdl style="transform:translateZ(${i * 2.2}px)"></div>`).join('')}</div>`;
+/* vue zoomée de l'angle du paquet : 32 tranches, la face du dessus en perspective */
+const edgeH = k => `<div class="cdface${k ? ' lift' : ''}"></div>${Array.from({ length: DECKN }, (_, i) => `<i class="${i < k ? 'lift' : ''}"></i>`).join('')}`;
+function cutBind() {
+  const d = $('#cutdeck'); if (!d || d.dataset.b) return; d.dataset.b = 1;
+  let z = null, k = 0;
+  const paintK = () => { z.querySelectorAll('.cdedge i').forEach((x, i) => x.classList.toggle('lift', i < k)); z.querySelector('.cdface').classList.toggle('lift', k > 0); z.querySelector('.cdlab').textContent = `${k} carte${k > 1 ? 's' : ''} au-dessus`; };
+  const setK = nk => { nk = Math.max(4, Math.min(28, nk)); if (nk === k) return; k = nk; paintK(); if (navigator.vibrate) try { navigator.vibrate(4); } catch (e) {} };
+  const fromY = y => { const ed = z.querySelector('.cdedge'), r = ed.getBoundingClientRect(); return Math.round((y - r.top - SLH / 2) / SLH + .5); };
+  d.addEventListener('pointerdown', e => {
+    if (z || G.animating) return; e.preventDefault(); try { d.setPointerCapture(e.pointerId); } catch (er) {}
+    const r = d.getBoundingClientRect(), k0 = Math.max(4, Math.min(28, Math.round((e.clientY - r.top) / r.height * DECKN)));
+    const H = DECKN * SLH, top = Math.max(70, Math.min(innerHeight - H - 40, e.clientY - k0 * SLH));
+    z = document.createElement('div'); z.id = 'cutz';
+    z.innerHTML = `<div class=cdwrap style="top:${top}px"><div class=cdedge>${edgeH(0)}</div></div><div class=cdlab style="top:${e.clientY}px"></div><p class=cdhelp>Monte ou descends le doigt, relâche pour couper</p>`;
+    document.body.appendChild(z);
+    /* zoom depuis le petit paquet jusqu'à la vue de l'angle */
+    const w = z.querySelector('.cdwrap'), wr = w.getBoundingClientRect(), sc = r.height / wr.height;
+    w.style.transform = `translate(${r.right - wr.right}px,${r.top - wr.top}px) scale(${sc})`; w.style.opacity = '.3';
+    void w.offsetWidth; z.classList.add('on'); w.style.transform = ''; w.style.opacity = '';
+    k = 0; setK(k0);
+  });
+  d.addEventListener('pointermove', e => { if (!z) return; z.querySelector('.cdlab').style.top = e.clientY + 'px'; setK(fromY(e.clientY)); });
+  const end = ok => { if (!z) return; const zz = z; z = null; zz.classList.remove('on'); setTimeout(() => zz.remove(), 220);
+    if (ok) { G.cutK = k; act({ t: 'cut', k }); } };
+  d.addEventListener('pointerup', () => end(true)); d.addEventListener('pointercancel', () => end(false));
+  /* clavier : flèches pour choisir, Entrée pour couper */
+  d.addEventListener('keydown', e => {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); G.cutK = Math.max(4, Math.min(28, G.cutK + (e.key === 'ArrowDown' ? 1 : -1))); d.setAttribute('aria-valuenow', G.cutK); d.setAttribute('aria-valuetext', G.cutK + ' cartes'); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act({ t: 'cut', k: G.cutK }); }
+  });
+}
 async function cutAnim(k) { const j = Math.max(1, Math.min(NL - 1, Math.round(k / 32 * NL))), n = NL - j, bot = OR.slice(0, n), tp = OR.slice(n);
   tp.forEach((l, i) => an(l, [T3(0, 0, (n + i) * ZS + 45), T3(112, 10, (n + i) * ZS + 45, 5), T3(112, 10, i * ZS, 5)], 900)); await sleep(1000);
   bot.forEach((l, i) => an(l, [T3(0, 0, i * ZS + j * ZS + 55), T3(112, 10, i * ZS + j * ZS + 55, 5), T3(112, 10, (j + i) * ZS, 5)], 1000)); await sleep(1100);
@@ -415,7 +453,7 @@ async function dealAnim(e, myHand) {
   const v = G.V, d = G.D, pat = e.pat || [3, 2, 3], per = 8, got = [0, 0, 0, 0], A = animOK(); d.counts = [0, 0, 0, 0]; d.hand = []; d.trick = []; d.last = [null, null, null, null]; paint();
   const flights = [], from = ctr($('#trick')), vr = $('#vjeu').getBoundingClientRect(); let r = 0;
   while (got.some(x => x < per)) { const sz = pat[r++ % pat.length]; for (let j = 1; j <= 4; j++) { const p = (v.dealer + j) & 3, n = Math.min(sz, per - got[p]); if (!n) continue; got[p] += n;
-    if (A) { const to = p === mySeat() && seated() ? { x: vr.left + vr.width / 2, y: vr.bottom - 60 } : ctr(seatEl(p).querySelector('.av')); flights.push(fly(from, to, backHTML(n), RN(30) - 15, 40, p === mySeat() ? 60 : 26, 380).then(() => { d.counts[p] += n; paintCount(p); })); await sleep(100); } else d.counts[p] += n; } }
+    if (A) { const to = p === mySeat() && seated() ? { x: vr.left + vr.width / 2, y: vr.bottom - 60 } : ctr(seatEl(p).querySelector('.av')); flights.push(fly(from, to, backHTML(n), RN(30) - 15, 40, p === mySeat() ? 60 : 26, 380).then(() => { d.counts[p] += n; if (G && G.D === d) paintCount(p); })); await sleep(100); } else d.counts[p] += n; } }
   await Promise.all(flights); d.counts = [8, 8, 8, 8]; d.hand = myHand.slice(); sortIds(d.hand, null); paint(); if (A) { snap(); await sleep(200); }
 }
 function slotEl(c, p) { const s = scr(p), e = document.createElement('div'); e.className = 'bc'; e.innerHTML = cardHTML(c); e.style.transform = `translate(${SLOT[s][0]}px,${SLOT[s][1]}px) rotate(${(c * 37 % 22) - 11}deg)`; $('#trick').appendChild(e); return e; }
@@ -741,6 +779,7 @@ export async function gameClick(a, b) {
     case 'start': post('/start', {}, 'C’est parti !').then(() => { G.tab = 'jeu'; showTab(); }).catch(() => {}); return true;
     case 'shuf': act({ t: 'shuffle', m: b.dataset.v }); return true;
     case 'cut': act({ t: 'cut', k: G.cutK }); return true;
+    case 'cutrand': act({ t: 'cut', k: 6 + RN(21) }); return true;
     case 'deal': act({ t: 'deal', pat: (v.legal.patterns || [[3, 2, 3]])[+b.dataset.v] }); return true;
     case 'bv': G.bv = +b.dataset.v; ctlR(); return true;
     case 'bs': G.bs = b.dataset.v; ctlR(); return true;

@@ -29,7 +29,14 @@ for (const k of ['quick', 'notif', 'arch']) if (!P[k]) P[k] = JSON.parse(JSON.st
 export const myAv = () => { const m = /^p:(\d+)$/.exec(P.av || ''); return m ? (P.avPhotos[+m[1]] || 'b:0') : (P.av || 'b:0'); };
 export const profBack = () => (P.back && P.back.c != null && P.backImgs[P.back.c] ? { custom: P.backImgs[P.back.c] } : { i: (P.back && P.back.i) | 0 });
 export const quickMsgs = () => (Array.isArray(P.quick) && P.quick.length ? P.quick : QUICK0);
-export function applyTheme() { const t = P.theme || 'auto', r = document.documentElement; if (t === 'auto') r.removeAttribute('data-theme'); else r.dataset.theme = t; }
+export const SKINS = [['simple', 'Simply', 'Le style d’origine, clair ou sombre'], ['bistrot', 'Ardoise de bistrot', 'Ardoise sombre, craie et or']];
+export function applyTheme() {
+  const t = P.theme || 'auto', r = document.documentElement; if (t === 'auto') r.removeAttribute('data-theme'); else r.dataset.theme = t;
+  const k = SKINS.some(x => x[0] === P.skin) ? P.skin : 'simple'; if (k === 'simple') r.removeAttribute('data-skin'); else r.dataset.skin = k;
+  try { localStorage.setItem('spc.skin', k); } catch (e) {}
+  /* couleur de la barre d'état = fond du style */
+  requestAnimationFrame(() => { const bg = getComputedStyle(r).getPropertyValue('--bg').trim(); document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', bg)); });
+}
 window.SPC_PREFS = P;
 export function saveP(touch = true) { if (touch) P.at = Date.now(); if (!ls.set('spc.profile', P)) return false; vaultSoon(); appShare(); return true; }
 /* appli Android : un seul profil pour la vue en ligne et la vue sans Internet (pseudo, avatars, dos, réglages, compte) */

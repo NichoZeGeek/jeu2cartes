@@ -35,6 +35,10 @@ Activez le certificat SSL (HTTPS) : il est nécessaire pour installer l'appli su
 ## Mises à jour
 Renvoyez les fichiers modifiés **sauf `api/config.php` et `api/acct_key.php`**. La base est mise à jour toute seule au premier appel.
 
+### 1.8 (17 décembre 2026)
+- Nouveau style « Ardoise de bistrot » (Profil › Apparence › Style de l'appli) : ardoise sombre, craie et or, titres DM Serif Display, texte Work Sans, notes à la main en Caveat. Les polices sont fournies dans `fonts/` (aucun appel à Google Fonts, marche aussi sans Internet).
+- Coupe : on touche la tranche du paquet, la vue zoome sur l'angle, on monte ou descend le doigt pour placer la coupe (le paquet du dessus se soulève) et la coupe se fait au relâcher. Bouton « Au hasard » ; au clavier : flèches puis Entrée.
+
 ### 1.7 (16 décembre 2026)
 - Un joueur qui quitte la partie (ou ne répond plus pendant environ 50 s) la met en pause pour tout le monde. L'organisateur choisit : l'attendre, ou le remplacer par une IA dont il règle le nom, le niveau et la prise de risque. « Libérer » une place passe par le même formulaire, et toute la table est prévenue par une pop-up.
 - Onglet Joueurs : toucher son avatar ou son nom permet de changer son pseudo et son avatar.

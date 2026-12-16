@@ -1,6 +1,6 @@
 // Simply Play Cards — accueil (mes parties), création, invitation, profil, compte. Routage par #/… comme Cuenta mi !.
 import { $, $$, esc, sleep, toast, sheet, closeSheet, ask, avHTML, avatarSVG, BANK, BACKS, backCSS, fmtDate, icon, IC, setHTML } from './util.js';
-import { P, saveP, myName, myAv, profBack, acctPseudo, GL, saveGL, entry, addGame, dropGame, api, errMsg, acct, vaultPull, vaultPush, vaultData, mergeVault, quickMsgs, QUICK0, applyTheme } from './store.js';
+import { P, saveP, myName, myAv, profBack, acctPseudo, GL, saveGL, entry, addGame, dropGame, api, errMsg, acct, vaultPull, vaultPush, vaultData, mergeVault, quickMsgs, QUICK0, applyTheme, SKINS } from './store.js';
 import { localMockH, wifiMockH, mockClick } from './mock.js';
 import { pickImage, editImage } from './editor.js';
 import { OFF, detect, wifiH, refreshInfo, homeClick, modeClick, syncClick, syncStatus, showSync, openExternal, inApp, appNew, appGo, appInternet, wifiCount, xferUp, xferDown } from './offline.js';
@@ -217,7 +217,7 @@ const lastGame = () => { try { return localStorage.getItem('spc.last'); } catch 
 const PSECT = [
   ['compte', 'Mon compte', IC.key, () => { const a = acct.get(); return a ? `Connecté : ${a.account.pseudo || a.account.email}` : 'Non connecté · facultatif'; }],
   ['identite', 'Pseudo et avatar', IC.user, () => `${myName()} · ${P.avPhotos.length} photo(s) importée(s)`],
-  ['apparence', 'Apparence', IC.palette, () => `${{ auto: 'Automatique', light: 'Clair', dark: 'Sombre' }[P.theme || 'auto']} · tapis ${FELTS.find(f => f[0] === P.felt)?.[1] || 'Classique'}`],
+  ['apparence', 'Apparence', IC.palette, () => `${P.skin === 'bistrot' ? 'Ardoise de bistrot' : 'Simply'} · ${{ auto: 'Automatique', light: 'Clair', dark: 'Sombre' }[P.theme || 'auto']} · tapis ${FELTS.find(f => f[0] === P.felt)?.[1] || 'Classique'}`],
   ['dos', 'Dos des cartes', IC.cards, () => P.back && P.back.c != null ? 'Mon image' : `Modèle ${((P.back && P.back.i) | 0) + 1}`],
   ['ia', 'Les IA', IC.robot, () => `${aiNames().join(', ')} · niveau ${P.aiSkill || 3}`],
   ['discussion', 'Discussion', IC.chat, () => `${P.chatBar !== false ? 'Bandeau sur le plateau' : 'Bandeau masqué'} · ${quickMsgs().length} messages tout prêts`],
@@ -244,7 +244,9 @@ const PAGES = {
     <div class=c><span class=lab style="margin-top:0">Avatar</span>${avBank('setav')}
      <div class=row style="margin-top:6px"><button class=up style="flex:1" data-a="avup" ${P.avPhotos.length >= MAXAV ? 'disabled' : ''}>${icon(IC.upload, 18)} Importer une photo…</button>${/^p:/.test(P.av) ? `<button class="b s" data-a="avedit">Retoucher</button><button class="b s d" data-a="avdel">${icon(IC.trash, 16)}</button>` : ''}</div>
      <div class=m style="margin-top:6px">Tes photos (jusqu’à ${MAXAV}) et ton dernier choix sont gardés dans ton compte.</div></div>`,
-  apparence: () => `<div class=c><span class=lab style="margin-top:0">Thème</span>${seg('settheme', P.theme || 'auto', [['auto', 'Automatique'], ['light', 'Clair'], ['dark', 'Sombre']])}
+  apparence: () => `<div class=c><span class=lab style="margin-top:0">Style de l’appli</span><div class=skins>${SKINS.map(([k, n, d]) => `<button class="skin k-${k}${(P.skin || 'simple') === k ? ' on' : ''}" data-a="setskin" data-v="${k}" aria-pressed="${(P.skin || 'simple') === k}"><span class=sv>${k === 'bistrot' ? '<em>Simply play</em><b>Cartes</b><i></i>' : '<b>Simply Play Cards</b><i></i>'}</span><span class=sn>${n}<br><span class=m style="font-weight:400">${d}</span></span></button>`).join('')}</div>
+    ${P.skin === 'bistrot' ? '<div class=m style="margin-top:8px">L’ardoise reste sombre : le thème clair ou sombre ne s’applique qu’au style Simply.</div>' : ''}
+    <span class=lab>Thème</span>${seg('settheme', P.theme || 'auto', [['auto', 'Automatique'], ['light', 'Clair'], ['dark', 'Sombre']])}
      <span class=lab>Tapis par défaut</span><div class=felts>${FELTS.map(([k, l]) => `<button class="felt-${k}${P.felt === k ? ' on' : ''}" data-a="setfelt" data-v="${k}"><span>${l}</span></button>`).join('')}</div>
      <span class=lab>Tableau des scores par défaut</span>${scoreTiles(P.score, 'setscore')}
      <div class=m style="margin-top:6px">Dans tes parties, l’organisateur choisit l’apparence pour toute la table (onglet Paramètres).</div></div>`,
@@ -408,6 +410,7 @@ document.addEventListener('click', async e => {
     case 'bkup': backUpload(); break;
     case 'bkdel': if (P.back.c != null && await ask('Retirer cette image ?', 'Elle disparaîtra de tes dos de cartes (et de ton compte).', 'Retirer', true)) { P.backImgs.splice(P.back.c, 1); P.back = { i: 0 }; saveP(); document.documentElement.style.setProperty('--back', backCSS(profBack())); pd(); } break;
     case 'settheme': P.theme = b.dataset.v; saveP(); applyTheme(); pd(); break;
+    case 'setskin': P.skin = b.dataset.v; saveP(); applyTheme(); pd(); break;
     case 'setfelt': P.felt = b.dataset.v; saveP(); pd(); break;
     case 'setscore': P.score = b.dataset.v; saveP(); pd(); break;
     case 'tgvib': P.vib = !P.vib; saveP(); pd(); break;

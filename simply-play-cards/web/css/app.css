@@ -441,7 +441,7 @@ details.archs>summary::-webkit-details-marker{display:none}
 #pausebox .pbi{flex:none;width:36px;height:36px;border-radius:50%;background:#d8e84a;color:#14301f;display:grid;place-items:center}
 #pausebox .pbt{flex:1;min-width:0;display:flex;flex-direction:column;font-size:.88rem}#pausebox .pbt b{font-size:1rem}#pausebox small{opacity:.8}
 #pausebox .b{flex:none}
-.qed .qmv{width:34px;padding:0}.qed .qmv[data-q=dn] svg{transform:rotate(180deg)}.qed .qmv:disabled{opacity:.25}
+.qmv{width:34px;padding:0}.qmv[data-q=dn] svg{transform:rotate(180deg)}.qmv:disabled{opacity:.25}
 .who .meed{display:flex;align-items:center;gap:10px;flex:1;min-width:0;background:none;border:0;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer}
 .who .meed .meic{margin-left:auto;opacity:.6;flex:none}
 #ctl .hd .ctlmin{margin-left:auto;width:34px;height:34px;flex:none;align-self:center}#ctl .hd .ctlmin svg{transform:rotate(180deg);transition:transform .2s}
@@ -456,3 +456,85 @@ details.archs>summary::-webkit-details-marker{display:none}
   .rotok .cbig .chart{max-height:calc(100vh - 70px)}
 }
 #vjeu:has(#pausebox) #ctl,#vjeu:has(#pausebox) #fistb{opacity:.45;pointer-events:none}
+/* ---------- 1.7 : coupe sur la tranche ---------- */
+.cutrow{display:flex;align-items:center;gap:14px;margin:4px 0 2px}
+.cuttip{font-size:.85rem;color:var(--mut);line-height:1.35}
+.cdeck{position:relative;width:104px;height:96px;flex:none;touch-action:none;cursor:ns-resize;user-select:none;-webkit-user-select:none;perspective:400px;border-radius:12px}
+.cdeck .cdscn{position:absolute;left:50%;top:52%;width:0;height:0;transform-style:preserve-3d;transform:rotateX(56deg) rotateZ(-24deg)}
+.cdeck .cdl{position:absolute;left:-28px;top:-39px;width:56px;height:78px;border-radius:6px;background:var(--back);background-size:cover;box-shadow:inset 0 0 0 2.5px #f6f0e1,0 0 0 1px #0005}
+.cdeck:focus-visible{outline:3px solid var(--lime,#d8e84a);outline-offset:4px}
+#cutz{position:fixed;inset:0;z-index:120;background:#0000;transition:background .2s;touch-action:none;pointer-events:none;overflow:hidden}
+#cutz.on{background:#061a12e6}
+#cutz .cdwrap{position:absolute;right:30%;width:560px;transform-origin:100% 0;transition:transform .24s cubic-bezier(.2,.9,.3,1.1),opacity .24s}
+#cutz:not(.on) .cdwrap{opacity:0;transform:scale(.6)}
+#cutz .cdedge{position:relative;padding-top:46px}
+/* face du dessus en perspective, angle arrondi à droite */
+#cutz .cdface{position:absolute;left:0;right:0;top:0;height:46px;background:var(--back);background-size:cover;border-radius:0 14px 0 0;box-shadow:inset 0 0 0 4px #f6f0e1;transform:skewX(-38deg);transform-origin:0 100%;transition:transform .12s ease-out}
+#cutz .cdedge i{display:block;position:relative;height:9px;background:linear-gradient(180deg,#fbf8f0 0 70%,#d9d0bd 70% 100%);border-radius:0 3px 3px 0;box-shadow:inset -10px 0 0 #e7dfcd,inset -11px 0 0 #c9bfa9;transition:transform .12s ease-out}
+#cutz .cdedge i.lift{transform:translate(14px,-18px)}
+#cutz .cdface.lift{transform:translate(14px,-18px) skewX(-38deg)}
+#cutz .cdlab{position:absolute;right:12px;transform:translateY(-50%);background:var(--lime,#d8e84a);color:#14301f;font-weight:800;padding:8px 12px;border-radius:999px;box-shadow:0 4px 14px #0006;white-space:nowrap}
+#cutz .cdhelp{position:absolute;left:0;right:0;bottom:calc(24px + env(safe-area-inset-bottom,0px));text-align:center;color:#e1f0e5;font-weight:600;margin:0}
+
+/* =====================================================================
+   Styles de l'appli (Profil › Apparence › Style)
+   « Ardoise de bistrot » : repris de Let Us Cook — ardoise vert sombre,
+   craie, or ; titres DM Serif Display, texte Work Sans, Caveat à la main.
+   ===================================================================== */
+@font-face{font-family:"DM Serif Display";src:url(../fonts/dm-serif-display-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Work Sans";src:url(../fonts/work-sans-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Work Sans";src:url(../fonts/work-sans-latin-600-normal.woff2) format("woff2");font-weight:500 600;font-display:swap}
+@font-face{font-family:"Work Sans";src:url(../fonts/work-sans-latin-700-normal.woff2) format("woff2");font-weight:700 900;font-display:swap}
+@font-face{font-family:Caveat;src:url(../fonts/caveat-latin-700-normal.woff2) format("woff2");font-weight:400 700;font-display:swap}
+
+/* toujours sombre, quel que soit le thème clair/sombre */
+:root[data-skin=bistrot],:root[data-skin=bistrot][data-theme]{
+  --bg:#1F2A26;--fg:#F3EEDF;--card:#26332E;--mut:#B9B5A6;--ac:#E9B949;--acfg:#1F2A26;--soft:#34433C;--bd:#3A4842;--no:#FF8A7A;--lime:#E9B949;
+  --serif:"DM Serif Display",Georgia,serif;--hand:Caveat,"Segoe Print",cursive;color-scheme:dark}
+[data-skin=bistrot] body,[data-skin=bistrot] html{font-family:"Work Sans",system-ui,-apple-system,sans-serif}
+[data-skin=bistrot] body{background:radial-gradient(120% 80% at 50% 0,#24312c 0,#1F2A26 60%) fixed,#1F2A26}
+/* titres : serif d'ardoise, filet or double */
+[data-skin=bistrot] .hh h1{font:400 1.7rem/1.05 var(--serif);color:var(--fg);letter-spacing:0;display:inline-block;padding-bottom:6px;border-bottom:2px solid var(--ac);box-shadow:0 3px 0 -2px var(--bg),0 4px 0 -2px var(--ac)}
+[data-skin=bistrot] .hh small{font:700 1.25rem/1.1 var(--hand);color:var(--ac);margin-top:4px;transform:rotate(-2deg);transform-origin:left}
+[data-skin=bistrot] .c h2,[data-skin=bistrot] .sh h2,[data-skin=bistrot] #gpop .gpt,[data-skin=bistrot] .gh h1,[data-skin=bistrot] .gh b{font-family:var(--serif);font-weight:400;letter-spacing:.01em}
+[data-skin=bistrot] .c h2{font-size:1.25rem}[data-skin=bistrot] #gpop .gpt{font-size:1.35rem}
+/* cartes et boutons : angles d'ardoise (petits rayons), trait de craie */
+[data-skin=bistrot] .c{border-radius:10px;border:1.5px solid var(--bd);box-shadow:none}
+[data-skin=bistrot] .b{border-radius:8px;border-color:#4A5A53;background:transparent;font-weight:600}
+[data-skin=bistrot] .b.p{background:var(--ac);color:var(--acfg);border-color:var(--ac);font-weight:700}
+[data-skin=bistrot] .b.d{border-style:dashed}
+[data-skin=bistrot] input[type=text],[data-skin=bistrot] input[type=email],[data-skin=bistrot] input[type=password],[data-skin=bistrot] textarea{border-radius:8px;background:#1B2522;border-color:#4A5A53}
+[data-skin=bistrot] .seg{border-radius:8px;background:transparent;border:1.5px solid #4A5A53}
+[data-skin=bistrot] .seg button{border-radius:5px}
+[data-skin=bistrot] .seg .on{background:var(--fg);color:#1F2A26}
+[data-skin=bistrot] .chip{border-radius:8px}[data-skin=bistrot] .chip:not(.on){border-style:dashed;border-color:#6B7A72;background:transparent}
+[data-skin=bistrot] .chip.on{background:var(--ac);color:var(--acfg)}
+[data-skin=bistrot] .mechip{border-radius:8px;background:transparent;border:1.5px dashed #6B7A72}
+[data-skin=bistrot] .mechip svg,[data-skin=bistrot] .mechip img{border-color:var(--ac)}
+/* barre du bas : ardoise plus foncée, onglet actif à la craie dorée soulignée */
+[data-skin=bistrot] .bn{background:#18211E;border-top:2px solid #4A5A53}
+[data-skin=bistrot] .bn .on{color:var(--ac)}
+[data-skin=bistrot] .bn .on svg{filter:drop-shadow(0 0 6px #E9B94955)}
+[data-skin=bistrot] .bn .on::after{content:'';position:absolute;left:30%;right:30%;bottom:0;height:2px;background:var(--ac);border-radius:2px}
+/* panneaux de jeu, feuilles, pop-ups */
+[data-skin=bistrot] #ctl,[data-skin=bistrot] #gpop .gpc,[data-skin=bistrot] .sh{border-radius:12px;border:1.5px solid #4A5A53;background:var(--card)}
+[data-skin=bistrot] #ctl .hd b{font-family:var(--serif);font-weight:400;font-size:1.1rem}
+[data-skin=bistrot] .m{color:var(--mut)}
+[data-skin=bistrot] .cuttip,[data-skin=bistrot] .tagline{font:700 1.15rem/1.15 var(--hand);color:var(--mut)}
+[data-skin=bistrot] #pausebox{background:#26332Ef2;border:1.5px dashed var(--ac)}
+[data-skin=bistrot] #pausebox .pbi{background:var(--ac);color:#1F2A26}
+[data-skin=bistrot] #pausebox .pbt b{font-family:var(--serif);font-weight:400;font-size:1.1rem}
+/* discussion : bulles à la craie */
+[data-skin=bistrot] .bub,[data-skin=bistrot] .cbt{font-family:var(--hand);font-size:1.15rem;font-weight:700}
+
+/* choix du style dans le profil */
+.skins{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.skin{position:relative;border:2px solid var(--bd);border-radius:14px;padding:0;overflow:hidden;background:var(--card);text-align:left;min-height:120px;display:flex;flex-direction:column}
+.skin.on{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac)}
+.skin .sv{flex:1;padding:12px 10px 8px;display:flex;flex-direction:column;gap:6px}
+.skin .sn{padding:7px 10px;font-weight:700;font-size:.88rem;border-top:1px solid var(--bd)}
+.skin.k-simple .sv{background:#f3f8f4;color:#14301f}.skin.k-simple .sv b{font:800 1.05rem/1 system-ui,sans-serif;color:#1f6b3b}
+.skin.k-simple .sv i{display:block;height:20px;border-radius:999px;background:#1f6b3b;width:70%}
+.skin.k-bistrot .sv{background:#1F2A26;color:#F3EEDF}.skin.k-bistrot .sv b{font:400 1.25rem/1 "DM Serif Display",Georgia,serif;border-bottom:2px solid #E9B949;align-self:flex-start;padding-bottom:3px}
+.skin.k-bistrot .sv em{font:700 1.05rem/1 Caveat,cursive;color:#E9B949;font-style:normal;transform:rotate(-3deg);align-self:flex-start}
+.skin.k-bistrot .sv i{display:block;height:20px;border-radius:5px;border:1.5px dashed #6B7A72;width:70%}
