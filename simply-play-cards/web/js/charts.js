@@ -6,8 +6,8 @@ const nice = m => { if (m <= 0) return 1; const p = Math.pow(10, Math.floor(Math
 /** courbes : labels = abscisses (manches), series = [{name, color, values, dash}] */
 export function lineChart({ labels, series, big, yLabel, step }) {
   const W = big ? 640 : 300, H = big ? 380 : 320, L = big ? 46 : 34, R = 10, T = 12, B = big ? 34 : 26;
-  const all = series.flatMap(s => s.values.filter(v => v != null)), max0 = Math.max(1, ...all), min0 = Math.min(0, ...all);
-  const st = step || nice((max0 - min0) / 4), max = Math.ceil(max0 / st) * st, min = Math.floor(min0 / st) * st, n = Math.max(1, labels.length - 1);
+  const all = series.flatMap(s => s.values.filter(v => v != null)), max0 = Math.max(step ? 1 : 4, ...all), min0 = Math.min(0, ...all);
+  const st = step || Math.max(1, nice((max0 - min0) / 4)), max = Math.ceil(max0 / st) * st, min = Math.floor(min0 / st) * st, n = Math.max(1, labels.length - 1);
   const X = i => L + (W - L - R) * (labels.length === 1 ? 0.5 : i / n), Y = v => T + (H - T - B) * (1 - (v - min) / ((max - min) || 1));
   let g = '';
   for (let v = min; v <= max + 1e-9; v += st) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class=cg${v === 0 ? ' z' : ''} /><text x="${L - 5}" y="${Y(v) + 4}" class=ct text-anchor=end>${Math.round(v)}</text>`;

@@ -2,6 +2,11 @@ package fr.simplyplaycards.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.pm.ActivityInfo;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -55,13 +60,16 @@ public final class MainActivity extends Activity {
     private WebView webOn, webLoc; private boolean onLoaded; private String mode = "web";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private ValueCallback<Uri[]> fileCb; private boolean wantHotspot; private PermissionRequest pendingPerm;
-    private SharedPreferences prefs;
+    private SharedPreferences prefs; private volatile boolean fg; private int notifN = 100;
     private static final int REQ_FILE = 7, REQ_PERM_HS = 8, REQ_NOTIF = 9, REQ_MEDIA = 10;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         prefs = getSharedPreferences("spc", MODE_PRIVATE);
+        /* l'appli reste en portrait ; seuls les graphiques plein écran peuvent pivoter (SPCApp.allowRotate) */
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(new NotificationChannel("game", "Ton tour et messages", NotificationManager.IMPORTANCE_HIGH));
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
         startForegroundService(new Intent(this, ServerService.class));
@@ -153,6 +161,25 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() { WebView w = cur(); if (w.canGoBack()) w.goBack(); else moveTaskToBack(true); }
+    @Override protected void onResume() { super.onResume(); fg = true;
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        try { for (android.service.notification.StatusBarNotification sb : nm.getActiveNotifications()) if ("game".equals(sb.getTag())) nm.cancel("game", sb.getId()); } catch (Exception e) { /* rien */ } }
+    @Override protected void onPause() { super.onPause(); fg = false; }
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i); setIntent(i);
+        String m = i.getStringExtra("spcMode"), h = i.getStringExtra("spcHash");
+        if (m != null) show(m, h);
+    }
+    /** notification « à toi de jouer » / « nouveau message », seulement si l'écran du jeu n'est pas sous les yeux */
+    void notifyGame(String which, String title, String body, String tag, String hash) {
+        if (fg && which.equals(mode)) return;
+        Intent it = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("spcMode", which).putExtra("spcHash", hash);
+        PendingIntent pi = PendingIntent.getActivity(this, (tag == null ? 0 : tag.hashCode()) & 0xffff, it, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(this, "game").setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(body)
+            .setStyle(new Notification.BigTextStyle().bigText(body)).setAutoCancel(true).setContentIntent(pi).setCategory(Notification.CATEGORY_MESSAGE).build();
+        try { ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify("game", tag == null ? notifN++ : 1000 + (tag.hashCode() & 0xfff), n); } catch (SecurityException e) { /* permission refusée */ }
+    }
+
     @Override protected void onDestroy() {
         ServerService.listener = null; Api a = ServerService.api;
         boolean busy = a != null && (a.pendingSyncs() || a.clients().size() > 1) || Hotspot.isOn();
@@ -225,10 +252,12 @@ public final class MainActivity extends Activity {
         final String which; Bridge(String w) { which = w; }
         @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
         @JavascriptInterface public String mode() { return which; }
+        @JavascriptInterface public void notify(String title, String body, String tag, String hash) { ui.post(() -> notifyGame(which, title, body, tag, hash)); }
+        @JavascriptInterface public void allowRotate(boolean on) { ui.post(() -> setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)); }
         @JavascriptInterface public void show(String m, String hash) { ui.post(() -> MainActivity.this.show("local".equals(m) ? "local" : "web", hash)); }
         @JavascriptInterface public void setMode(String m) { show(m, null); }
         @JavascriptInterface public boolean internet() { return ServerService.hasInternet(MainActivity.this); }
-        @JavascriptInterface public int wifiCount() { Api a = ServerService.api; return a == null ? 0 : a.clients().size(); }
+        @JavascriptInterface public int wifiCount() { Api a = ServerService.api; return a == null ? 0 : a.deviceCount(); }
         @JavascriptInterface public void setLast(String gid) { prefs.edit().putString("last", which + ":" + gid).apply(); }
         @JavascriptInterface public void current() {
             ui.post(() -> {
@@ -239,6 +268,13 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public void addOnline(String url, String title) {
             ui.post(() -> { Matcher mm = CONN.matcher(url); if (mm.find()) addGameTo(webOn, mm.group(1), mm.group(2), mm.group(3), title); });
+        }
+        /* un seul profil pour les deux vues : la dernière modification gagne et part dans l'autre vue */
+        @JavascriptInterface public String profile() { return prefs.getString("profile", ""); }
+        @JavascriptInterface public void saveProfile(String json) {
+            prefs.edit().putString("profile", json).apply();
+            WebView other = "local".equals(which) ? webOn : webLoc;
+            ui.post(() -> other.evaluateJavascript("window.SPC_profile&&window.SPC_profile(" + JSONObject.quote(json) + ")", null));
         }
         @JavascriptInterface public void toLocal(String json) { ui.post(() -> MainActivity.this.toLocal(json)); }
         @JavascriptInterface public void share(String title, String text, String url) {

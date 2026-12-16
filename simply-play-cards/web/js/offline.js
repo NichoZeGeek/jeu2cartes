@@ -7,7 +7,7 @@ import { qrSvg } from './qr.js';
 export const OFF = { on: false, app: false, info: null };
 const isLoop = () => /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
 export async function detect() {
-  try { const h = await api('GET', '/health'); OFF.on = !!h.offline; } catch (e) { OFF.on = false; }
+  try { const h = await api('GET', '/health'); OFF.on = !!h.offline; OFF.online = h.online || ''; OFF.tls = h.tls | 0; } catch (e) { OFF.on = false; }
   OFF.app = OFF.on && (isLoop() || !!window.SPCApp);
   if (OFF.app) await refreshInfo();
   document.documentElement.classList.toggle('offline', OFF.on); window.SPC_OFF = OFF; return OFF;
@@ -40,7 +40,7 @@ export const appNew = () => !!(window.SPCApp && SPCApp.show);
 export function appGo(mode, hash) { if (appNew()) SPCApp.show(mode, hash || ''); else if (window.SPCApp && SPCApp.setMode) SPCApp.setMode(mode); }
 export function appInternet() { try { return window.SPCApp && SPCApp.internet ? !!SPCApp.internet() : navigator.onLine; } catch (e) { return true; } }
 export function wifiCount() {
-  if (OFF.app) return ((OFF.info && OFF.info.clients) || []).length || 1;
+  if (OFF.app) return (OFF.info && OFF.info.count) | 0;
   try { return window.SPCApp && SPCApp.wifiCount ? SPCApp.wifiCount() : 0; } catch (e) { return 0; }
 }
 /* onglet Wi-Fi (vue sans Internet de l'appli) : QR du réseau, appareils connectés */

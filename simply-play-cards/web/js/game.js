@@ -1,7 +1,7 @@
 // Simply Play Cards — une partie en réseau : synchronisation, rôle d'hôte (moteur, IA, annulation), tapis, gestes, onglets.
 // L'hôte est un joueur humain élu par le serveur ; il applique les actions de tous (moteur belote.js), fait jouer les IA
 // et publie l'état complet + une vue filtrée par place. Les autres ne reçoivent que leur vue (ils ne voient jamais les mains adverses).
-import { $, $$, sleep, RN, clamp, esc, BACKS, cardHTML, sOf, isRed, SYM, VS, SUITS, SUITN, suitH, bidH, bidT, mult, avHTML, backCSS, toast, sheet, closeSheet, sheetOpen, ask, buzz, snap, icon, IC } from './util.js';
+import { $, $$, sleep, RN, clamp, esc, BACKS, cardHTML, BANK, avatarSVG, sOf, isRed, SYM, VS, SUITS, SUITN, suitH, bidH, bidT, mult, avHTML, backCSS, toast, sheet, closeSheet, sheetOpen, ask, buzz, snap, icon, IC } from './util.js';
 import { P, saveP, api, errMsg, myName, myAv, profBack, entry, addGame, dropGame, saveGL, quickMsgs, QUICK0, GL as GLs0 } from './store.js';
 const GLs = () => GLs0;
 import { lineChart, pieChart } from './charts.js';
@@ -70,8 +70,8 @@ function onSync(g, r) {
   const M = g.M, wasHost = !!g.H;
   M.status = r.status; M.seat = r.seat; M.hostMember = r.hostMember; M.me = r.me;
   if (r.xseq != null) { if (r.rtc && g.voice) for (const x of r.rtc) g.voice.signal(x.from, x.d); g.rtcX = r.xseq; }
-  if (r.meta) { M.meta = r.meta; M.seats = r.seats; M.members = r.members; M.mver = r.mver; const e = entry(g.gid); if (e && e.title !== r.meta.title) addGame({ gid: g.gid, title: r.meta.title }); applyBack(); applyLook(); reqsR(); voiceSync(); if (!g.vAuto) { g.vAuto = 1; const e2 = entry(g.gid); if (e2 && e2.voice) setTimeout(() => { if (G === g && !(g.voice && g.voice.on)) voiceJoin(e2.voice === 'v'); }, 300); else { const me = M.members.find(x => x.id === r.me); if (me && me.media > 0) api('POST', `/g/${g.gid}/media`, { m: 0 }, g.e.token).catch(() => {}); } } }
-  if (r.online) { let ch = false; for (const m of M.members) { const on = r.online.includes(m.id); if (m.online !== on) { m.online = on; ch = true; } } if (ch && G.tab === 'joueurs') tabR(); if (ch) voiceSync(); absentCheck(); }
+  if (r.meta) { const prevSeats = M.seats; seatsDiff(prevSeats, r.seats, r.members); M.meta = r.meta; M.seats = r.seats; M.members = r.members; M.mver = r.mver; const e = entry(g.gid); if (e && e.title !== r.meta.title) addGame({ gid: g.gid, title: r.meta.title }); applyBack(); applyLook(); reqsR(); voiceSync(); pauseR(); if (!g.vAuto) { g.vAuto = 1; const e2 = entry(g.gid); if (e2 && e2.voice) setTimeout(() => { if (G === g && !(g.voice && g.voice.on)) voiceJoin(e2.voice === 'v'); }, 300); else { const me = M.members.find(x => x.id === r.me); if (me && me.media > 0) api('POST', `/g/${g.gid}/media`, { m: 0 }, g.e.token).catch(() => {}); } } }
+  if (r.online) { let ch = false; for (const m of M.members) { const on = r.online.includes(m.id); if (m.online !== on) { m.online = on; ch = true; } } if (ch && G.tab === 'joueurs') tabR(); if (ch) voiceSync(); pauseR(); }
   if (r.chat) { for (const c of r.chat) if (!g.chat.some(x => x.id === c.id)) { g.chat.push(c); if (c.mid !== M.me && g.tab !== 'disc' && !(g.tab === 'jeu' && g.chatOpen)) g.unread++; if (c.mid !== M.me && !g.first) notifyMsg(c); if (c.mid !== M.me && chatOn() && bubOn()) bubble(seatOfMember(c.mid), c.t.length > 40 ? c.t.slice(0, 38) + '…' : c.t, false, true); } M.cseq = r.cseq; chatR(); }
   else if (r.cseq === M.cseq) M.cseq = r.cseq;
   if (r.res) for (const x of r.res) { const a = g.pend.get(x.id); g.pend.delete(x.id); M.rseq = Math.max(M.rseq, x.id); if (x.res && x.res.err) actionError(x.res, a); }
@@ -128,7 +128,7 @@ function hostActs(acts) {
   const H = G.H; let changed = false;
   for (const x of acts) {
     if (x.id <= H.lastAct || H.applied.has(x.id)) continue; H.applied.add(x.id); H.lastAct = Math.max(H.lastAct, x.id);
-    const r = x.d && x.d.t === 'fix' ? hostFix(x.role === 'admin', x.d.op) : hostApply(x.seat, x.d || {}); H.doneBuf.push({ id: x.id, res: r.err ? { err: r.err, confirm: !!r.confirm } : null }); if (!r.err) changed = true;
+    const r = x.d && x.d.t === 'fix' ? hostFix(x.role === 'admin', x.d.op) : pausedList().length && x.d && x.d.t !== 'undo' ? { err: 'Partie en pause : on attend un joueur.' } : hostApply(x.seat, x.d || {}); H.doneBuf.push({ id: x.id, res: r.err ? { err: r.err, confirm: !!r.confirm } : null }); if (!r.err) changed = true;
   }
   if (changed) push(); else if (H.doneBuf.length) { const done = H.doneBuf.splice(0); api('POST', `/g/${G.gid}/ack`, { done }, G.e.token).catch(() => {}); }
 }
@@ -151,12 +151,13 @@ async function hostRun() {
       H.again = false; if (!g.alive || g.H !== H || g.M.status !== 'play') break;
       if (!H.st) { createState(); setView(viewFor(mySeat())); render(); await push(); continue; }
       const st = H.st; if (st.phase === 'end' || st.phase === 'over') break;
+      if (pausedList().length) break;
       const need = BEL.needed(st).filter(p => isAI(p)); if (!need.length) break;
       let p = need[0]; if (st.turn != null && need.includes(st.turn)) p = st.turn; else if (st.phase === 'prep' && need.includes(st.dealer) && BEL.legal(st, st.dealer).shuffle) p = st.dealer;
       const seq = st.seq, wait = (H.undo && H.undo.seq === st.seq ? UNDO_GRACE : 0) + ({ prep: 250, bid: 750, coinche: 800, surco: 800, play: 620 }[st.phase] || 500), t0 = performance.now();
       const sk = seatK(p), a = await aiCompute(st, p, { skill: sk.skill || 3, risk: sk.risk || 3 });
       const rest = wait - (performance.now() - t0); if (rest > 0) await sleep(rest);
-      if (!g.alive || g.H !== H || H.st !== st || st.seq !== seq || !isAI(p)) continue;
+      if (!g.alive || g.H !== H || H.st !== st || st.seq !== seq || !isAI(p) || pausedList().length) continue;
       let r = a ? BEL.apply(st, p, a) : { err: 'rien' };
       if (r.err) { const L = BEL.legal(st, p); r = L.play ? BEL.apply(st, p, { t: 'play', c: L.play[0], force: true }) : L.pass ? BEL.apply(st, p, { t: 'pass' }) : L.coinche ? BEL.apply(st, p, { t: 'noCoinche' }) : L.surcoinche ? BEL.apply(st, p, { t: 'noSurcoinche' }) : r; if (r.err) break; }
       H.undo = null; st.lastUndo = null; setView(viewFor(mySeat())); render(); await push();
@@ -171,6 +172,7 @@ function uniqTitle(t) { const used = new Set(GLs().filter(x => x.gid !== G.gid).
 function hostFix(adm, op) { const H = G.H; if (!adm) return { err: 'Réservé à l’organisateur.' }; const r = BEL.fix(H.st, op); if (!r.err) { H.undo = null; if (mySeat() >= 0) { setView(viewFor(mySeat())); setTimeout(render, 0); } } return r; }
 export function act(a) {
   if (!G) return false;
+  if (a.t !== 'fix' && pausedList().length) { toast('Partie en pause : on attend ' + pausedList().map(x => x.mem.name).join(', ') + '.'); return false; }
   if (G.H && a.t === 'fix') { const r = hostFix(isAdmin(), a.op); if (r.err) toast(r.err); else { push(); render(); } return !r.err; }
   if (G.H) {
     const r = hostApply(mySeat(), a);
@@ -324,7 +326,9 @@ function showLastTrick(t) {
   $$('.ltv').forEach(x => x.remove());
   const f = document.createElement('div'); f.className = 'ltv';
   f.innerHTML = `<div class=ltin>${lt.cards.map(x => { const s = scr(x.p); return `<div class="bc${x.p === lt.w ? ' win' : ''}" style="transform:translate(${SLOT[s][0]}px,${SLOT[s][1]}px)">${cardHTML(x.c)}</div>`; }).join('')}</div><div class=ltw>Dernier pli · gagné par ${esc(nameOf(lt.w))}</div>`;
-  $('#table').appendChild(f); buzz(); const close = () => f.remove(); f.onclick = close; setTimeout(close, 4000);
+  /* au-dessus de tout, y compris des cartes jouées pendant qu'on regarde (elles volent dans la page) */
+  const r = $('#table').getBoundingClientRect(); f.classList.add('top'); Object.assign(f.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  document.body.appendChild(f); buzz(); const close = () => f.remove(); f.onclick = close; setTimeout(close, 4000);
 }
 function paint() {
   if (!G || !$('#table')) return; const v = G.V, M = G.M;
@@ -364,7 +368,9 @@ function ctlR() {
     } else if (v.phase === 'bid' && L.bid) {
       const vs = L.bid.values; if (G.bv == null || !vs.includes(G.bv)) G.bv = vs[0];
       const hist = b.log.length ? `<div class=bhist>${b.log.map((x, i) => `<span class="${i === b.log.length - 1 ? 'last' : ''}">${esc(nameOf(x.p))} <b>${logH(x)}</b></span>`).join('')}</div>` : '<div class=m style="margin-bottom:6px">Tu parles en premier.</div>';
-      h = `<div class=hd><b>Ton enchère</b>${b.by != null ? `<span class=m>à battre : ${bidH(b.value, b.suit)}</span>` : ''}</div>${hist}
+      const mk = v.round + ':' + b.log.length, mini = G.bidMin === mk, tog = `<button class="ic ctlmin" data-a="ctlmin" data-v="${mk}" aria-label="${mini ? 'Afficher le panneau d’enchère' : 'Réduire pour voir la table'}" aria-expanded="${!mini}">${icon(IC.up, 20)}</button>`;
+      if (mini) h = `<div class="hd mini" data-a="ctlmin" data-v="${mk}"><b>Ton enchère</b>${b.by != null ? `<span class=m>à battre : ${bidH(b.value, b.suit)}</span>` : '<span class=m>tu parles en premier</span>'}${tog}</div>`;
+      else h = `<div class=hd><b>Ton enchère</b>${b.by != null ? `<span class=m>à battre : ${bidH(b.value, b.suit)}</span>` : ''}${tog}</div>${hist}
        <div class=vals>${vs.map(x => `<button class="${G.bv === x ? 'on' : ''}" data-a="bv" data-v="${x}">${x === 250 ? 'Capot' : x}</button>`).join('')}</div>
        <div class=suits>${L.bid.suits.map(s => `<button class="${isRed(s) ? 'r' : ''}${s.length > 1 ? ' t' : ''}${G.bs === s ? ' on' : ''}" data-a="bs" data-v="${s}" aria-label="${SUITN[s]}">${s.length > 1 ? s : SYM[s] + VS}</button>`).join('')}</div>
        ${L.coinche ? `<button class="b w fistin" data-a="co">${fistSVG()}<span>Tu coinches ? <b>Coinche !</b></span></button>` : ''}
@@ -374,6 +380,7 @@ function ctlR() {
     else if (v.phase === 'play' && L.declare && G.declDone !== v.round) h = `<div class=hd><b>Annonces</b></div><div class=m>${L.declare.map(x => `${esc(x.label)} (${x.pts})`).join(' · ')}</div><div class=acts><button class=b data-a="decl" data-v="0">Ne rien annoncer</button><button class="b p" data-a="decl" data-v="1">Annoncer</button></div>`;
     else if (v.phase === 'end' || v.phase === 'over') h = endPanel(v);
   }
+  el.classList.toggle('mini', !!(v && v.phase === 'bid' && v.bid && G.bidMin === v.round + ':' + v.bid.log.length));
   if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; } el.classList.toggle('wait', !!(G.posting && !G.H)); const fb = h ? `calc(var(--handh) + ${el.offsetHeight + 16}px)` : ''; $('#undob').style.bottom = fb;
   fistR(); const f = $('#fistb'); if (f) f.style.bottom = `calc(var(--handh) + ${(h ? el.offsetHeight : 0) + 16}px)`;
   const cr = $('#cutr'); if (cr) cr.oninput = () => { G.cutK = +cr.value; $('#cutv').textContent = G.cutK + ' cartes'; };
@@ -616,22 +623,29 @@ function chartDefs(big) {
   for (const h of rounds) { const tk = team(h.by), ok = h.made; if (tk === us) { if (ok) pts.usOk += h.rd[us] | 0; else pts.themDown += h.rd[them] | 0; } else { if (ok) pts.themOk += h.rd[them] | 0; else pts.usDown += h.rd[us] | 0; } }
   const rl = rounds.map(h => String(h.round)), tw = rounds.map(h => Array.isArray(h.tw) ? h.tw : null);
   const teamTr = t => tw.map(x => x ? x.filter((n, p) => team(p) === t).reduce((a, b) => a + b, 0) : null);
+  const cumTr = t => { let a = 0; return [0, ...teamTr(t).map(n => (a += n | 0))]; };
   const pcol = p => team(p) === us ? (p === mySeat() || (mySeat() < 0 && p === 0) ? C_US[0] : C_US[1]) : ([0, 1, 2, 3].filter(q => team(q) === them)[0] === p ? C_THEM[0] : C_THEM[1]);
   return [
     { k: 'sc', t: 'Évolution des scores', h: () => lineChart({ big, labels: lab, series: [{ name: 'Nous', color: C_US[0], values: cum(us) }, { name: 'Eux', color: C_THEM[0], values: cum(them) }], yLabel: 'points' }) },
     { k: 'pie', t: 'D’où viennent les points', h: () => pieChart([{ label: 'Nous : contrats réussis', value: pts.usOk, color: C_US[0] }, { label: 'Nous : adversaires chutés', value: pts.usDown, color: C_US[1] }, { label: 'Eux : contrats réussis', value: pts.themOk, color: C_THEM[0] }, { label: 'Eux : adversaires chutés', value: pts.themDown, color: C_THEM[1] }], big) },
-    { k: 'trt', t: 'Plis par manche et par équipe', h: () => rl.length ? lineChart({ big, labels: rl, step: 2, series: [{ name: 'Nous', color: C_US[0], values: teamTr(us) }, { name: 'Eux', color: C_THEM[0], values: teamTr(them) }], yLabel: 'plis' }) : '<div class="m cempty">Aucune manche terminée.</div>' },
-    { k: 'trp', t: 'Plis par manche et par joueur', h: () => rl.length ? lineChart({ big, labels: rl, step: 2, series: [0, 1, 2, 3].map(p => ({ name: nameOf(p), color: pcol(p), dash: team(p) !== us, values: tw.map(x => x ? x[p] : null) })), yLabel: 'plis' }) : '<div class="m cempty">Aucune manche terminée.</div>' },
+    { k: 'trc', t: 'Plis cumulés par équipe', h: () => rl.length ? lineChart({ big, labels: ['0', ...rl], series: [{ name: 'Nous', color: C_US[0], values: cumTr(us) }, { name: 'Eux', color: C_THEM[0], values: cumTr(them) }], yLabel: 'plis' }) : '<div class="m cempty">Aucune manche terminée.</div>' },
   ];
 }
 function chartsOpen(one) {
   let o = $('#charts'); if (!o) { o = document.createElement('div'); o.id = 'charts'; o.className = 'fullov'; document.body.appendChild(o); }
   const D = chartDefs(!!one), adm = isAdmin() && G.V;
-  o.innerHTML = `<div class=foh><button class=ic data-a="${one ? 'chartsall' : 'chartsclose'}" aria-label="${one ? 'Revenir aux 4 graphiques' : 'Fermer'}">${icon(one ? IC.back : IC.close, 24)}</button><b>${one ? esc(D.find(d => d.k === one).t) : 'Graphiques de la partie'}</b>${adm ? `<button class="b s" data-a="histed" aria-label="Corriger les scores">${icon(IC.pen, 18)}</button>` : '<span></span>'}</div>
-    ${one ? `<div class="cbig">${D.find(d => d.k === one).h()}</div>` : `<div class=quad>${D.map(d => `<button class=qcell data-a="chart1" data-k="${d.k}"><span class=qt>${esc(d.t)}${icon(IC.expand, 14)}</span>${d.h()}</button>`).join('')}</div>`}`;
-  o.hidden = false;
+  o.innerHTML = `<div class=foh><button class=ic data-a="${one ? 'chartsall' : 'chartsclose'}" aria-label="${one ? 'Revenir aux graphiques' : 'Fermer'}">${icon(one ? IC.back : IC.close, 24)}</button><b>${one ? esc(D.find(d => d.k === one).t) : 'Graphiques de la partie'}</b>${adm ? `<button class="b s" data-a="histed" aria-label="Corriger les scores">${icon(IC.pen, 18)}</button>` : '<span></span>'}</div>
+    ${one ? `<div class="cbig">${D.find(d => d.k === one).h()}</div>` : `<div class="quad q3">${D.map(d => `<button class=qcell data-a="chart1" data-k="${d.k}"><span class=qt>${esc(d.t)}${icon(IC.expand, 14)}</span>${d.h()}</button>`).join('')}</div>`}`;
+  o.hidden = false; rotAllow(!!one);
 }
-function chartsClose() { const o = $('#charts'); if (o) o.remove(); }
+addEventListener('hashchange', () => { if ($('#charts') && !/^#\/g\//.test(location.hash)) chartsClose(); });
+function chartsClose() { const o = $('#charts'); if (o) o.remove(); rotAllow(false); }
+/* seul un graphique en plein écran peut pivoter ; le reste de l'appli reste en portrait */
+function rotAllow(on) {
+  document.documentElement.classList.toggle('rotok', on);
+  if (window.SPCApp && SPCApp.allowRotate) { try { SPCApp.allowRotate(on); } catch (e) {} return; }
+  try { const so = screen.orientation; if (so && so.lock && matchMedia('(display-mode: standalone),(display-mode: fullscreen)').matches) (on ? so.lock('any') : so.lock('portrait')).catch(() => {}); } catch (e) {}
+}
 /* correction des scores par l'organisateur : une ligne par manche, annuler / corriger / supprimer / ajouter */
 function histEditor() {
   if (!isAdmin()) return; const hist = histOf(), me = team(mySeat());
@@ -658,8 +672,8 @@ function joueursH() {
   const v = G.V, M = G.M, adm = isAdmin(), link = M.meta ? `${base()}/#/j/${M.meta.code}` : '', o = M.meta ? M.meta.opts : {};
   const segb = (p, k, list, cur) => `<div class=seg>${list.map(([x, l]) => `<button class="${cur === x ? 'on' : ''}" data-a="aiset" data-p="${p}" data-k="${k}" data-v="${x}" ${adm ? '' : 'disabled'}>${l}</button>`).join('')}</div>`;
   const seatRow = p => { const k = seatK(p), isMe = k.k === 'h' && k.mid === M.me, mem = k.k === 'h' ? M.members.find(x => x.id === k.mid) : null, rel = (p - mySeat() + 4) & 3;
-    return `<div class=who><div class=av>${avOf(p)}</div><div class=nm><b>${esc(nameOf(p))}${k.k === 'ai' ? ' <span class=m>(IA)</span>' : ''}${isMe ? ' <span class=m>(toi)</span>' : ''}</b><span class=m>${seated() ? (rel === 0 ? 'toi' : rel === 2 ? 'partenaire' : 'adversaire') : (team(p) ? 'équipe Est-Ouest' : 'équipe Nord-Sud')}${mem ? (mem.online ? ' · <span class=pos>en ligne</span>' : ' · absent') : ''}${mem && mem.media > 0 ? ' · audio' : ''}${k.k === 'h' && k.mid === M.hostMember ? ' · mène la partie' : ''}</span></div>
-     ${k.k === 'ai' && !seated() ? `<button class="b s p" data-a="take" data-p="${p}">Prendre</button>` : ''}${k.k === 'h' && adm && !isMe ? `<button class="b s" data-a="free" data-p="${p}">Libérer</button>` : ''}${k.k === 'h' && !isMe && (seated() || adm) && mem && !mem.online && M.status === 'play' ? `<button class="b s" data-a="replace" data-p="${p}">Faire jouer une IA</button>` : ''}</div>
+    return `<div class=who>${isMe ? '<button class=meed data-a="meedit" aria-label="Modifier mon pseudo et mon avatar">' : ''}<div class=av>${avOf(p)}</div><div class=nm><b>${esc(nameOf(p))}${k.k === 'ai' ? ' <span class=m>(IA)</span>' : ''}${isMe ? ' <span class=m>(toi)</span>' : ''}</b><span class=m>${seated() ? (rel === 0 ? 'toi' : rel === 2 ? 'partenaire' : 'adversaire') : (team(p) ? 'équipe Est-Ouest' : 'équipe Nord-Sud')}${mem ? (mem.online ? ' · <span class=pos>en ligne</span>' : ' · absent') : ''}${mem && mem.media > 0 ? ' · audio' : ''}${k.k === 'h' && k.mid === M.hostMember ? ' · mène la partie' : ''}</span></div>${isMe ? `<span class=meic>${icon(IC.pen || IC.edit, 16)}</span></button>` : ''}
+     ${k.k === 'ai' && !seated() ? `<button class="b s p" data-a="take" data-p="${p}">Prendre</button>` : ''}${k.k === 'h' && adm && !isMe ? `<button class="b s" data-a="free" data-p="${p}">Libérer</button>` : ''}${k.k === 'h' && !isMe && (seated() || adm) && mem && (!mem.online || mem.quit) && M.status === 'play' ? `<button class="b s" data-a="replace" data-p="${p}">Faire jouer une IA</button>` : ''}</div>
      ${k.k === 'ai' ? `<div class=aicfg><span class=m>Niveau${adm ? '' : ' (réglé par l’organisateur)'}</span>${segb(p, 'skill', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']], k.skill)}<span class=m>Prise de risque</span>${segb(p, 'risk', [[2, 'Prudente'], [3, 'Normale'], [4, 'Osée']], k.risk)}</div>` : ''}`; };
   const spect = M.members.filter(m => !m.quit && seatOfMember(m.id) < 0);
   return `<div class=pad>${M.status === 'lobby' && adm ? '<button class="b p w" data-a="start" style="margin:0 0 12px">Lancer la partie</button>' : ''}
@@ -684,8 +698,7 @@ function paramsH() {
    ${sect(6, 'Codes de connexion', `<div class=lrow><span>Code d’invitation <b class=code>${M.meta ? esc(M.meta.code) : ''}</b></span><button class="b s" data-a="cpy" data-k="code">Copier</button></div>
      <div class=lrow><span><b>Lien d’invitation</b><small>pour un nouveau joueur</small></span><div class=row><button class="b s" data-a="cpy" data-k="inv">Copier</button><button class="b s" data-a="shr" data-k="inv">Partager</button><button class="b s" data-a="qr" data-k="inv">QR code</button></div></div>
      <div class=lrow><span><b>Mon lien de connexion</b><small>pour ouvrir la partie à ta place sur un autre appareil : ne le donne pas</small></span><div class=row><button class="b s" data-a="cpy" data-k="con">Copier</button><button class="b s" data-a="shr" data-k="con">Partager</button><button class="b s" data-a="qr" data-k="con">QR code</button></div></div>`)}
-   ${adm ? sect(7, 'Historique et corrections', `<div class=m>${hist.length} ligne(s). Annule une manche, corrige ou supprime une ligne, ou ajoute-en une.</div><div class=row style="margin-top:8px"><button class="b s p" data-a="histed">${icon(IC.pen, 16)} Ouvrir l’historique</button><button class="b s" data-a="charts">${icon(IC.chart, 16)} Graphiques</button></div>`, true) : ''}
-   ${sect(adm ? 8 : 7, 'Archivage et durée de vie', `<div class=row><button class="b s" data-a="arch">Archiver</button><button class="b s" data-a="leave">Quitter la partie…</button>${adm ? '<button class="b s d" data-a="delgame">Supprimer la partie…</button>' : ''}</div>
+   ${sect(7, 'Archivage et durée de vie', `<div class=row><button class="b s" data-a="arch">Archiver</button><button class="b s" data-a="leave">Quitter la partie…</button>${adm ? '<button class="b s d" data-a="delgame">Supprimer la partie…</button>' : ''}</div>
      <span class=lab>Durée de vie${adm ? '' : ' (réglée par l’organisateur)'}</span><div class=seg>${[[0, 'Celle du site'], [30, '30 j'], [90, '3 mois'], [365, '1 an']].map(([d, l]) => `<button class="${ttl === d ? 'on' : ''}" data-a="gttl" data-v="${d}" ${adm ? '' : 'disabled'}>${l}</button>`).join('')}</div>
      <div class=m style="margin-top:6px">Sans activité pendant cette durée, la partie est supprimée automatiquement.</div>
      ${!OFF.on && adm && window.SPCApp && SPCApp.toLocal ? `<div class=row style="margin-top:10px"><button class="b s p" data-a="tolocal">Passer la partie sans Internet</button></div>` : ''}
@@ -705,12 +718,13 @@ function bindParams() {
   const q = $('#gqed'); if (q && !q.firstChild) mountQuick(q);
 }
 function mountQuick(box) {
-  const draw = list => { box.innerHTML = `${list.map((m, i) => `<div class=row style="flex-wrap:nowrap;margin-top:6px"><label class=sr for=gq${i}>Message ${i + 1}</label><input type=text id=gq${i} maxlength="40" value="${esc(m)}" style="flex:1;min-width:0"><button class=ic data-q="del" data-i="${i}" aria-label="Supprimer ce message">${icon(IC.trash, 18)}</button></div>`).join('')}<div class=row style="margin-top:8px">${list.length < 10 ? `<button class="b s" data-q="add">${icon(IC.plus, 16)} Ajouter</button>` : ''}<button class="b s" data-q="reset">Messages d’origine</button></div>`;
+  const draw = list => { box.innerHTML = `${list.map((m, i) => `<div class=row style="flex-wrap:nowrap;margin-top:6px"><label class=sr for=gq${i}>Message ${i + 1}</label><input type=text id=gq${i} maxlength="40" value="${esc(m)}" style="flex:1;min-width:0"><button class="ic qmv" data-q="up" data-i="${i}" ${i ? '' : 'disabled'} aria-label="Monter ce message">${icon(IC.up, 18)}</button><button class="ic qmv" data-q="dn" data-i="${i}" ${i < list.length - 1 ? '' : 'disabled'} aria-label="Descendre ce message">${icon(IC.up, 18)}</button><button class=ic data-q="del" data-i="${i}" aria-label="Supprimer ce message">${icon(IC.trash, 18)}</button></div>`).join('')}<div class=row style="margin-top:8px">${list.length < 10 ? `<button class="b s" data-q="add">${icon(IC.plus, 16)} Ajouter</button>` : ''}<button class="b s" data-q="reset">Messages d’origine</button></div>`;
     box.querySelectorAll('input').forEach(x => { x.onchange = () => save(read()); }); };
   const read = () => [...box.querySelectorAll('input')].map(x => x.value.trim()).filter(Boolean);
   const save = l => { P.quick = l; saveP(); };
   box.onclick = e => { const b = e.target.closest('[data-q]'); if (!b) return; e.stopPropagation(); let l = read();
     if (b.dataset.q === 'del') l = [...box.querySelectorAll('input')].map(x => x.value.trim()).filter((v, i) => i !== +b.dataset.i && v);
+    if (b.dataset.q === 'up' || b.dataset.q === 'dn') { l = [...box.querySelectorAll('input')].map(x => x.value.trim()); const i = +b.dataset.i, j = b.dataset.q === 'up' ? i - 1 : i + 1; if (j >= 0 && j < l.length) [l[i], l[j]] = [l[j], l[i]]; l = l.filter(Boolean); }
     if (b.dataset.q === 'add') l.push('Nouveau message'); if (b.dataset.q === 'reset') l = QUICK0.slice();
     save(l); draw(l); if (b.dataset.q === 'add') { const ins = box.querySelectorAll('input'); ins[ins.length - 1].focus(); ins[ins.length - 1].select(); } };
   draw(quickMsgs());
@@ -746,14 +760,24 @@ export async function gameClick(a, b) {
     case 'reset': if (await ask('Recommencer à zéro ?', 'Les scores de la partie en cours seront effacés. Les mêmes joueurs restent à table.', 'Recommencer', true)) post('/restart', { mode: 'reset' }, 'Partie relancée').then(() => { G.tab = 'jeu'; showTab(); }).catch(() => {}); return true;
     case 'rules': rulesSheet(); return true;
     case 'aiset': { const p = +b.dataset.p; post('/seat', { seat: p, [b.dataset.k]: +b.dataset.v }).catch(() => {}); const s = G.M.seats[p]; if (s) s[b.dataset.k] = +b.dataset.v; tabR(); return true; }
-    case 'free': if (await ask('Libérer cette place ?', `${esc(nameOf(+b.dataset.p))} sera remplacé par une IA. Il pourra reprendre une place libre plus tard.`, 'Libérer', true)) post('/seat', { seat: +b.dataset.p, free: true }, 'Place libérée').catch(() => {}); return true;
-    case 'replace': { const p = +b.dataset.p; if (!(await ask('Faire jouer une IA ?', `${esc(nameOf(p))} est absent. Une IA jouera à sa place ; il pourra reprendre une place en revenant.`, 'Remplacer par une IA'))) return true;
+    case 'free': replaceForm(+b.dataset.p, true); return true;
+    case 'replace': { const p = +b.dataset.p; if (canDecide()) { replaceForm(p); return true; } if (!(await ask('Faire jouer une IA ?', `${esc(nameOf(p))} est absent. Une IA jouera à sa place ; il pourra reprendre une place en revenant.`, 'Remplacer par une IA'))) return true;
       post('/replace', { seat: p }).then(r => toast(r.pending ? 'Demande envoyée à l’organisateur' : 'Une IA prend sa place')).catch(() => {}); return true; }
     case 'take': post('/take', { seat: +b.dataset.p }).then(r => { if (r.pending) { G.myReq = { seat: +b.dataset.p, at: Date.now() }; toast('Demande envoyée à l’organisateur'); } else toast('Tu es à table'); paint(); }).catch(() => {}); return true;
     case 'reqok': case 'reqno': reqAnswer(b.dataset.id, a === 'reqok'); return true;
-    case 'absok': { const p = +b.dataset.p; popClose(); post('/replace', { seat: p }, 'Une IA prend sa place').catch(() => {}); return true; }
-    case 'absno': popClose(); return true;
-    case 'chatopen': { const qk = $('#chatd .qk'); if (qk) qk.innerHTML = qkH(); } G.chatOpen = true; G.unread = 0; chatR(); setTimeout(() => { const i = $('#msgin2'); if (i) i.focus({ preventScroll: true }); }, 60); tabsR(); return true;
+    case 'meedit': meEdit(); return true;
+    case 'ctlmin': G.bidMin = G.bidMin === b.dataset.v ? null : b.dataset.v; ctlR(); return true;
+    case 'mesav': { if (b.dataset.v) { G.meAv = b.dataset.v; $$('#sh .bank button').forEach(x => x.classList.toggle('on', x === b)); } return true; }
+    case 'mesave': { const n = ($('#mename').value || '').trim().slice(0, 20); if (!n) { toast('Choisis un pseudo'); return true; } P.name = n; if (G.meAv) P.av = G.meAv; saveP(); closeSheet();
+      api('POST', `/g/${G.gid}/me`, { name: myName(), av: myAv() }, G.e.token).then(() => kick()).catch(e => toast(errMsg(e))); dispatchEvent(new Event('spc-pushprofile')); toast('Profil mis à jour'); return true; }
+    case 'pwait': popClose(); G.pWait = Date.now(); pauseR(); return true;
+    case 'prepl': replaceForm(+b.dataset.p); return true;
+    case 'prgo': { const p = +b.dataset.p, nm = ($('#prn').value || '').trim(); popClose(); G.selfRepl = p; const ai = { name: nm, skill: G.prSk || 3, risk: G.prRk || 3 };
+      (b.dataset.f ? post('/seat', Object.assign({ seat: p, free: true }, ai)) : post('/replace', { seat: p, ai })).then(() => toast(`${nm || 'Une IA'} prend sa place`)).catch(() => {}); return true; }
+    case 'prsk': G.prSk = +b.dataset.v; $$('#gpop [data-a=prsk]').forEach(x => x.classList.toggle('on', x === b)); return true;
+    case 'prrk': G.prRk = +b.dataset.v; $$('#gpop [data-a=prrk]').forEach(x => x.classList.toggle('on', x === b)); return true;
+    case 'pok': popClose(); return true;
+    case 'chatopen': { const qk = $('#chatd .qk'); if (qk) qk.innerHTML = qkH(); } G.chatOpen = true; G.unread = 0; const ae = document.activeElement; if (ae && ae.blur) ae.blur(); chatR(); tabsR(); return true;
     case 'chatclose': G.chatOpen = false; chatR(); return true;
     case 'voice': voiceSheet(); return true;
     case 'vjoin': voiceJoin(b.dataset.v === 'cam'); return true;
@@ -939,16 +963,58 @@ function reqsR() {
   popOpen(`<div class=gpt>${r.k === 'replace' ? 'Remplacer un joueur ?' : 'Nouveau joueur'}</div><p>${what}</p><div class=acts><button class=b data-a="reqno" data-id="${esc(r.id)}">Refuser</button><button class="b p" data-a="reqok" data-id="${esc(r.id)}">Accepter</button></div>`, 'req:' + r.id);
 }
 function reqAnswer(id, ok) { G.reqAsked.add(id); popClose(); api('POST', `/g/${G.gid}/req`, { id, ok }, G.e.token).then(r => { toast(r.res === 'done' ? 'C’est fait' : r.res === 'refused' ? 'Demande refusée' : 'Cette demande n’est plus valable'); kick(); }).catch(e => toast(errMsg(e))); setTimeout(reqsR, 400); }
-function absentCheck() {
-  if (!G || !isAdmin() || G.M.status !== 'play' || !G.M.seats) return; const now = Date.now();
+/* ---------- 1.7 : un joueur assis est parti ou ne répond plus → partie en pause ---------- */
+function meEdit() {
+  G.meAv = P.av;
+  sheet(`<h2>Mon pseudo et mon avatar</h2><div class=m>Ils changent dans toutes tes parties${window.SPCApp ? ' et dans les deux vues de l’appli' : ''}.</div>
+    <label class=lab for=mename>Pseudo</label><input type=text id=mename maxlength="20" value="${esc(myName())}" style="width:100%">
+    <span class=lab>Avatar</span><div class=bank>${BANK.map((x, i) => `<button class="${P.av === 'b:' + i ? 'on' : ''}" data-a="mesav" data-v="b:${i}" aria-label="Personnage ${i + 1}">${avatarSVG(x[0], x[1], false)}</button>`).join('')}${P.avPhotos.map((u, i) => `<button class="${P.av === 'p:' + i ? 'on' : ''}" data-a="mesav" data-v="p:${i}" aria-label="Ma photo ${i + 1}"><img src="${esc(u)}" alt=""></button>`).join('')}</div>
+    <div class=m style="margin-top:6px">Pour ajouter une photo : Profil › Compte.</div>
+    <div class=acts><button class=b data-a="shx">Annuler</button><button class="b p" data-a="mesave">Enregistrer</button></div>`);
+}
+function pausedList() {
+  if (!G || !G.M || G.M.status !== 'play' || !G.M.seats || (G.V && G.V.phase === 'over')) return [];
+  const out = [];
+  for (let p = 0; p < 4; p++) { const k = seatK(p); if (k.k !== 'h' || k.mid === G.M.me) continue; const mem = G.M.members.find(x => x.id === k.mid); if (!mem) continue;
+    /* un téléphone qui se met en veille quelques secondes ne bloque pas la table : 20 s de grâce en plus des 30 s du serveur */
+    const os = G.offSince || (G.offSince = {}); if (mem.online || mem.quit) delete os[mem.id]; else if (!os[mem.id]) os[mem.id] = Date.now();
+    if (mem.quit || (os[mem.id] && Date.now() - os[mem.id] > 20000)) out.push({ p, mem, quit: !!mem.quit }); }
+  return out;
+}
+const canDecide = () => isAdmin() || !G.M.members.some(m => m.role === 'admin' && !m.quit && m.online && m.id !== G.M.me);
+function pauseR() {
+  if (!G || !$('#vjeu')) return; const L = pausedList(); let box = $('#pausebox');
+  clearTimeout(G.pT); if (G.offSince && Object.keys(G.offSince).length) { const g = G; G.pT = setTimeout(() => { if (G === g) pauseR(); }, 4000); }
+  if (!L.length) { if (box) box.remove(); if (G.wasPaused) { G.wasPaused = false; popClose('pause'); toast('La partie reprend'); if (G.H) hostRun(); } return; }
+  const dec = canDecide(), why = x => `${esc(x.mem.name)} ${x.quit ? 'a quitté la partie' : 'ne répond plus'}`;
+  if (!box) { box = document.createElement('div'); box.id = 'pausebox'; $('#vjeu').appendChild(box); }
+  setHTML(box, `<div class=pbi>${icon(IC.pause || IC.users, 22)}</div><div class=pbt><b>Partie en pause</b><span>${L.map(why).join(' · ')}</span>${dec ? '' : '<small>L’organisateur choisit : l’attendre ou la remplacer par une IA.</small>'}</div>${dec ? `<button class="b s p" data-a="prepl" data-p="${L[0].p}">Remplacer…</button>` : ''}`);
+  const key = L.map(x => x.mem.id + (x.quit ? 'q' : '')).join(',');
+  if (G.pauseKey !== key) {
+    G.pauseKey = key; G.wasPaused = true; const x = L[0];
+    if (dec) popOpen(`<div class=gpt>${why(x)}</div><p>La partie est en pause pour tout le monde. ${x.quit ? 'Tu peux la faire remplacer par une IA, ou attendre qu’un autre joueur prenne sa place avec le QR code d’invitation.' : 'Veux-tu l’attendre ou la remplacer par une IA ?'}</p><div class=acts><button class=b data-a="pwait">Attendre</button><button class="b p" data-a="prepl" data-p="${x.p}">Remplacer par une IA…</button></div>`, 'pause');
+    else popOpen(`<div class=gpt>Partie en pause</div><p>${why(x)}. L’organisateur choisit de l’attendre ou de la remplacer par une IA.</p><div class=acts><button class="b p" data-a="pok">D’accord</button></div>`, 'pause');
+  }
+}
+function replaceForm(p, free) {
+  const used = new Set([0, 1, 2, 3].map(q => seatK(q)).filter(k => k.k === 'ai').map(k => k.name)), def = [...(P.aiNames || []), 'Agathe', 'Francis', 'Manon', 'Gaston', 'Lucette', 'Raymond', 'Simone', 'Marcel'].find(n => n && !used.has(n)) || 'Marcel';
+  G.prSk = P.aiSkill || 3; G.prRk = P.aiRisk || 3;
+  popOpen(`<div class=gpt>${free ? 'Libérer la place de ' : 'Remplacer '}${esc(nameOf(p))}${free ? '' : ' par une IA'}</div>${free ? `<p class=m style="margin:0 0 6px">Une IA jouera à sa place ; ${esc(nameOf(p))} pourra reprendre une place libre plus tard. Toute la table est prévenue.</p>` : ''}<label class=lab for=prn style="margin-top:0">Nom de l’IA</label><input type=text id=prn maxlength="20" value="${esc(def)}" style="width:100%">
+    <span class=lab>Niveau</span><div class=seg>${[1, 2, 3, 4, 5].map(x => `<button class="${G.prSk === x ? 'on' : ''}" data-a="prsk" data-v="${x}">${x}</button>`).join('')}</div>
+    <span class=lab>Prise de risque</span><div class=seg>${[[2, 'Prudente'], [3, 'Normale'], [4, 'Osée']].map(([x, l]) => `<button class="${G.prRk === x ? 'on' : ''}" data-a="prrk" data-v="${x}">${l}</button>`).join('')}</div>
+    <div class=acts style="margin-top:14px"><button class=b data-a="${free ? 'pok' : 'pwait'}">${free ? 'Annuler' : 'Attendre encore'}</button><button class="b ${free ? 'd' : 'p'}" data-a="prgo" data-p="${p}" ${free ? 'data-f="1"' : ''}>${free ? 'Libérer la place' : 'Remplacer'}</button></div>`, 'pause');
+}
+/* un siège change de main : tout le monde est prévenu */
+function seatsDiff(prev, next, members) {
+  if (!prev || !next || !G || G.first) return;
   for (let p = 0; p < 4; p++) {
-    const k = seatK(p); if (k.k !== 'h' || k.mid === G.M.me) continue; const mem = G.M.members.find(x => x.id === k.mid); if (!mem) continue;
-    if (mem.online) { delete G.offSince[k.mid]; if (($('#gpop') || {}).dataset?.k === 'abs:' + k.mid) popClose(); continue; }
-    G.offSince[k.mid] = G.offSince[k.mid] || now;
-    if (now - G.offSince[k.mid] > 50000 && now - (G.absAsked[k.mid] || 0) > 300000 && !popOn()) {
-      G.absAsked[k.mid] = now;
-      popOpen(`<div class=gpt>${esc(mem.name)} ne répond plus</div><p>Son téléphone ne donne plus de nouvelles depuis une minute. Faire jouer une IA à sa place ? Il pourra reprendre une place en revenant.</p><div class=acts><button class=b data-a="absno">Attendre</button><button class="b p" data-a="absok" data-p="${p}">Remplacer par une IA</button></div>`, 'abs:' + k.mid);
-    }
+    const a = prev[p], b = next[p]; if (!a || !b) continue;
+    const nm = mid => { const m = (members || []).find(x => x.id === mid) || G.M.members.find(x => x.id === mid); return m ? m.name : '?'; };
+    if (a.k === 'h' && b.k === 'ai') {
+      if (G.selfRepl === p) { G.selfRepl = null; continue; }
+      const me = a.mid === G.M.me;
+      popOpen(`<div class=gpt>${me ? 'Tu as été remplacé' : 'Changement à la table'}</div><p>${me ? `L’organisateur a fait jouer une IA (${esc(b.name)}) à ta place. Tu regardes la partie ; tu peux reprendre une place dans l’onglet Joueurs.` : `${esc(nm(a.mid))} est remplacé${''} par une IA : <b>${esc(b.name)}</b> (niveau ${b.skill || 3}).`}</p><div class=acts><button class="b p" data-a="pok">D’accord</button></div>`, 'seat' + p);
+    } else if (b.k === 'h' && (a.k === 'ai' || a.mid !== b.mid) && b.mid !== G.M.me) toast(`${nm(b.mid)} prend la place de ${a.k === 'ai' ? a.name : nm(a.mid)}`, 4000);
   }
 }
 
@@ -976,7 +1042,9 @@ async function voiceLeave() {
 function voiceCardH() {
   const v = G.voice, on = v && v.on, M = G.M, act = M.members.filter(m => m.media > 0 && !m.quit && m.id !== M.me);
   const sec = window.isSecureContext && navigator.mediaDevices;
-  if (!on) return `<h2>Audio et vidéo</h2><div class=m>Parlez-vous pendant la partie, comme autour d’une vraie table. Une fois activé, le son reste ouvert ; tu peux couper ton micro à tout moment.${sec ? '' : ' Sur le Wi-Fi local, ce navigateur ne peut pas utiliser ton micro : tu entendras et verras les autres seulement.'}</div>
+  const secUrl = !sec && OFF.on && OFF.tls ? `https://${location.hostname}:${OFF.tls}/#/c/${G.gid}/${M.me}/${G.e.token}` : '';
+  if (!on) return `<h2>Audio et vidéo</h2><div class=m>Parlez-vous pendant la partie, comme autour d’une vraie table. Une fois activé, le son reste ouvert ; tu peux couper ton micro à tout moment.</div>
+    ${secUrl ? `<div class="c secbox"><b>Pour utiliser ton micro et ta caméra</b><div class=m>Sur le Wi-Fi du téléphone, ton navigateur exige une connexion sécurisée. Ouvre la version sécurisée : il affichera un avertissement (« connexion non privée »). Touche <b>Paramètres avancés</b> puis <b>Continuer</b> (iPhone : <b>Afficher les détails</b> puis <b>visiter ce site</b>). Tu retrouves ta place automatiquement.</div><a class="b p w" href="${esc(secUrl)}" style="margin-top:8px">Ouvrir la version sécurisée</a></div>` : sec ? '' : '<div class=m>Ce navigateur ne peut pas utiliser ton micro ici : tu entendras et verras les autres seulement.</div>'}
     ${act.length ? `<div class=m style="margin-top:6px">Déjà en audio : ${act.map(m => esc(m.name)).join(', ')}</div>` : ''}
     <div class=row style="margin-top:10px"><button class="b s p" data-a="vjoin" data-v="aud">${icon(IC.phone, 18)} Activer l’audio</button><button class="b s" data-a="vjoin" data-v="cam">${icon(IC.cam, 18)} Audio + vidéo</button></div>
     <div class=m style="margin-top:6px;font-size:.8rem">Connexion directe entre téléphones : ça marche sur un même Wi-Fi et avec la plupart des box ; entre deux connexions 4G, ça peut échouer.</div>`;
@@ -1044,8 +1112,14 @@ function vgridR() {
 /* ---------- notifications (quand le jeu n'est pas à l'écran : autre appli, autre onglet, écran éteint) ---------- */
 function notifPrefs() { const e = G && entry(G.gid); return Object.assign({}, P.notif || {}, (e && e.notif) || {}); }
 function notify(title, body, tag) {
-  if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
-  try { const n = new Notification(title, { body, tag, icon: '/img/icon-192.png', renotify: true }); n.onclick = () => { focus(); n.close(); }; } catch (e) {}
+  const hash = `#/g/${G.gid}/jeu`;
+  /* appli Android : c'est elle qui affiche la notification si l'écran du jeu n'est pas visible */
+  if (window.SPCApp && SPCApp.notify) { try { SPCApp.notify(title, body, tag, hash); } catch (e) {} return; }
+  if (!document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const opt = { body, tag, icon: 'img/icon-192.png', badge: 'img/icon-192.png', renotify: true, data: { url: location.origin + location.pathname + hash } };
+  /* sur téléphone, les navigateurs n'affichent les notifications que par le service worker */
+  if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) navigator.serviceWorker.getRegistration().then(r => { if (r) r.showNotification(title, opt); else { try { new Notification(title, opt); } catch (e) {} } }).catch(() => {});
+  else { try { new Notification(title, opt); } catch (e) {} }
 }
 function notifyTurn(v) {
   const me = mySeat(), my = v && me >= 0 && v.turn === me && ['bid', 'play', 'surco'].includes(v.phase), key = v ? `${v.round}:${v.phase}:${v.seq}` : '';

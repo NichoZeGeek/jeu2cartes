@@ -72,7 +72,7 @@ public final class Api {
     final Map<String, String[]> sessions = new HashMap<>();   // sha(jeton) -> {gid, mid}
     final Map<String, Object> settings = new LinkedHashMap<>();
     final File file; final Platform platform; final SecureRandom rnd = new SecureRandom();
-    volatile boolean dirty; volatile boolean alive = true; public volatile int port = 8080;
+    volatile boolean dirty; volatile boolean alive = true; public volatile int port = 8080; public volatile int tlsPort = 0;
     final Object syncWake = new Object();
     final Map<String, Long> ipSeen = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -177,9 +177,10 @@ public final class Api {
         return o("back", g.back == null ? null : Json.parse(g.back), "look", g.look == null ? null : Json.parse(g.look), "reqs", reqsOf(g), "id", g.id, "title", g.title, "code", g.code, "opts", cleanOpts(g.opts), "status", g.status,
                 "match", lng(m.get("match"), 1), "wins", m.get("wins"), "creator", g.creator, "created_at", g.createdAt);
     }
+    boolean seatFree(Game g, Object s) { if ("ai".equals(sk(s))) return true; Member m = g.member(str(get(s, "mid"))); return m != null && m.quit; }
     void ensureAdmin(Game g) {
         for (Member m : g.members) if ("admin".equals(m.role) && !m.quit) return;
-        for (Object s : g.seats) if ("h".equals(sk(s))) { Member m = g.member(str(get(s, "mid"))); if (m != null) m.role = "admin"; return; }
+        for (Object s : g.seats) if ("h".equals(sk(s))) { Member m = g.member(str(get(s, "mid"))); if (m != null && !m.quit) { m.role = "admin"; return; } }
     }
     static final long REQ_TTL = 180000;
     List<Object> reqsOf(Game g) { long n = now(); g.reqs.removeIf(x -> n - lng(get(x, "at"), 0) >= REQ_TTL); return new ArrayList<>(g.reqs); }
@@ -246,7 +247,7 @@ public final class Api {
 
     { routes(); }
     private void routes() {
-        R("GET", "/health", "none", (r, c) -> o("ok", true, "offline", true, "app", "android", "longpoll", (long) LONGPOLL));
+        R("GET", "/health", "none", (r, c) -> o("ok", true, "offline", true, "app", "android", "longpoll", (long) LONGPOLL, "online", online(), "tls", (long) tlsPort));
 
         R("POST", "/games", "none", (r, c) -> {
             Map<String, Object> b = r.b();
@@ -289,7 +290,7 @@ public final class Api {
             List<Object> out = new ArrayList<>();
             for (Object s : g.seats) {
                 if ("ai".equals(sk(s))) out.add(o("k", "ai", "name", get(s, "name"), "av", get(s, "av")));
-                else { Member m = g.member(str(get(s, "mid"))); out.add(o("k", "h", "name", m == null ? "?" : m.name, "av", m == null ? "b:0" : m.av)); }
+                else { Member m = g.member(str(get(s, "mid"))); out.add(o("k", m != null && m.quit ? "free" : "h", "name", m == null ? "?" : m.name, "av", m == null ? "b:0" : m.av)); }
             }
             return o("gid", g.id, "title", g.title, "status", g.status, "opts", cleanOpts(g.opts), "seats", out);
         });
@@ -298,7 +299,7 @@ public final class Api {
             if (!isInt(so) || lng(so, -1) < 0 || lng(so, -1) > 3) throw E(400, "bad_seat"); int seat = (int) lng(so, 0);
             Game g0 = byCode(c.a[0]); if (g0 == null || g0.moved()) throw E(404, "bad_code");
             Game g = game(g0.id); writable(g);
-            if (!"ai".equals(sk(g.seats.get(seat)))) throw E(409, "seat_taken");
+            if (!seatFree(g, g.seats.get(seat))) throw E(409, "seat_taken");
             String[] mt = newMember(g, name, av, "member");
             if (needApproval(g, mt[0])) { addReq(g, o("k", "join", "mid", mt[0], "seat", (long) seat)); changed(); return o("gid", g.id, "mid", mt[0], "token", mt[1], "pending", true); }
             g.seats.set(seat, o("k", "h", "mid", mt[0])); g.mver++; changed();
@@ -313,7 +314,7 @@ public final class Api {
                 long v = lng(r.q("v", "0"), 0), m = lng(r.q("m", "0"), 0), cs = lng(r.q("c", "0"), 0), a = lng(r.q("a", "0"), 0), rr = lng(r.q("r", "-1"), -1);
                 boolean h = "1".equals(r.q("h", "")), pend = "1".equals(r.q("p", "")), wantState = "1".equals(r.q("s", "1"));
                 long wait = "1".equals(r.q("w", "")) ? LONGPOLL * 1000L : 0; long deadline = now() + wait; long xc = lng(r.q("x", "-1"), -1);
-                Member mem = g.member(me); long n = now(); if (mem != null && n - mem.seenAt > 15000) mem.seenAt = n; if (mem != null) { mem.ip = r.loopback ? "" : r.ip; ipSeen.put(r.loopback ? "" : r.ip, n); }
+                Member mem = g.member(me); long n = now(); if (mem != null && n - mem.seenAt > 15000) mem.seenAt = n; if (mem != null) { mem.ip = r.loopback ? "" : r.ip; if (!r.loopback) ipSeen.put(r.ip, n); }
                 long hostTouch = 0; Integer seat; boolean isHost;
                 while (true) {
                     if (g.deletedAt > 0) throw E(410, "game_deleted");
@@ -388,7 +389,7 @@ public final class Api {
         R("POST", "/g/([a-z0-9]{6,16})/archive", "member", (r, c) -> { c.g.member(c.mid).archived = truthy(r.b().get("on")); changed(); return o("ok", true); });
         R("POST", "/g/([a-z0-9]{6,16})/leave", "member", (r, c) -> {
             Game g = c.g; writable(g); Integer s = seatOf(g.seats, c.mid);
-            if (s != null) g.seats.set(s, aiSeat(s + 3, null));
+            if (s != null && !"play".equals(g.status)) g.seats.set(s, aiSeat(s + 3, null));
             Member m = g.member(c.mid); m.quit = true; m.role = "member";
             g.mver++; if (g.hostMember.equals(c.mid)) g.hostMember = "";
             ensureAdmin(g); sessions.remove(c.th); changed(); return o("ok", true);
@@ -396,18 +397,18 @@ public final class Api {
         R("POST", "/g/([a-z0-9]{6,16})/take", "member", (r, c) -> {
             int seat = seatArg(r); Game g = c.g; writable(g);
             if (seatOf(g.seats, c.mid) != null) throw E(409, "already_seated");
-            if (!"ai".equals(sk(g.seats.get(seat)))) throw E(409, "seat_taken");
+            if (!seatFree(g, g.seats.get(seat))) throw E(409, "seat_taken");
             if (!"admin".equals(c.role) && needApproval(g, c.mid)) { addReq(g, o("k", "take", "mid", c.mid, "seat", (long) seat)); changed(); return o("ok", true, "pending", true); }
             g.seats.set(seat, o("k", "h", "mid", c.mid)); g.mver++; changed(); return o("ok", true);
         });
         R("POST", "/g/([a-z0-9]{6,16})/replace", "member", (r, c) -> {
             int seat = seatArg(r); Game g = c.g; writable(g);
-            if (seatOf(g.seats, c.mid) == null) throw E(403, "no_seat");
+            if (seatOf(g.seats, c.mid) == null && !"admin".equals(c.role)) throw E(403, "no_seat");
             if (!"h".equals(sk(g.seats.get(seat)))) throw E(409, "seat_ai");
             String mid = str(get(g.seats.get(seat), "mid")); Member m = g.member(mid);
-            if (m != null && now() - m.seenAt < 45000) throw E(409, "player_present");
+            if (m != null && !m.quit && now() - m.seenAt < 30000) throw E(409, "player_present");
             if (!"admin".equals(c.role) && adminOnline(g, c.mid)) { addReq(g, o("k", "replace", "mid", c.mid, "seat", (long) seat, "target", mid)); changed(); return o("ok", true, "pending", true); }
-            g.seats.set(seat, aiSeat(seat + 4, null)); g.mver++; if (g.hostMember.equals(mid)) g.hostMember = "";
+            g.seats.set(seat, aiSeat(seat + 4, r.b().get("ai"))); g.mver++; if (g.hostMember.equals(mid)) g.hostMember = "";
             changed(); return o("ok", true);
         });
         R("POST", "/g/([a-z0-9]{6,16})/media", "member", (r, c) -> {
@@ -428,7 +429,7 @@ public final class Api {
             final Map<String, Object> rq = req; g.reqs.removeIf(x -> x == rq); String res = "gone";
             if (req != null && ok) {
                 int s = (int) lng(req.get("seat"), 0); String k = str(req.get("k")), mid = str(req.get("mid"));
-                if ((k.equals("join") || k.equals("take")) && "ai".equals(sk(g.seats.get(s))) && seatOf(g.seats, mid) == null) { g.seats.set(s, o("k", "h", "mid", mid)); res = "done"; }
+                if ((k.equals("join") || k.equals("take")) && seatFree(g, g.seats.get(s)) && seatOf(g.seats, mid) == null) { g.seats.set(s, o("k", "h", "mid", mid)); res = "done"; }
                 else if (k.equals("replace") && "h".equals(sk(g.seats.get(s))) && str(get(g.seats.get(s), "mid")).equals(str(req.get("target")))) { g.seats.set(s, aiSeat(s + 4, null)); if (g.hostMember.equals(str(req.get("target")))) g.hostMember = ""; res = "done"; }
             } else if (req != null) res = "refused";
             g.mver++; changed(); return o("ok", true, "res", res);
@@ -518,17 +519,24 @@ public final class Api {
     /** des transferts attendent encore Internet (le serveur doit rester allumé) */
     public boolean pendingSyncs() { synchronized (lock) { for (Game g : games.values()) if (g.sync != null && !"done".equals(g.sync.get("status")) && g.deletedAt == 0) return true; } return false; }
     /** appareils qui jouent sur ce téléphone (vus depuis 30 s), avec les pseudos ; ce téléphone en premier */
+    /** chaque requête d'un autre appareil (page, liste, partie) le compte comme connecté */
+    public void seen(String ip) { if (ip != null && !ip.isEmpty()) ipSeen.put(ip, now()); }
+    /** nombre affiché sur l'onglet Wi-Fi : appareils connectés + ce téléphone ; 0 s'il n'y a ni Wi-Fi local ni invité */
+    public int deviceCount() {
+        int others = clients().size() - 1; boolean hs = platform != null && truthy(platform.hotspot().get("on"));
+        return others > 0 ? others + 1 : (hs ? 1 : 0);
+    }
     public List<Object> clients() {
-        long lim = now() - 30000; Map<String, List<Object>> by = new LinkedHashMap<>(); by.put("", new ArrayList<>());
-        synchronized (lock) { for (Game g : games.values()) for (Member m : g.members) if (m.seenAt > lim && m.ip != null && !m.quit) { List<Object> l = by.computeIfAbsent(m.ip, k -> new ArrayList<>()); if (!l.contains(m.name)) l.add(m.name); } }
-        for (Map.Entry<String, Long> e : ipSeen.entrySet()) if (e.getValue() > lim) by.computeIfAbsent(e.getKey(), k -> new ArrayList<>());
+        long lim = now() - 45000; Map<String, List<Object>> by = new LinkedHashMap<>(); by.put("", new ArrayList<>());
+        synchronized (lock) { for (Game g : games.values()) for (Member m : g.members) if (m.ip != null && !m.quit && (m.ip.isEmpty() ? m.seenAt > lim : ipSeen.getOrDefault(m.ip, 0L) > lim)) { List<Object> l = by.computeIfAbsent(m.ip, k -> new ArrayList<>()); if (!l.contains(m.name)) l.add(m.name); } }
+        for (Map.Entry<String, Long> e : ipSeen.entrySet()) if (e.getValue() > lim && !e.getKey().isEmpty()) by.computeIfAbsent(e.getKey(), k -> new ArrayList<>());
         List<Object> out = new ArrayList<>(); for (Map.Entry<String, List<Object>> e : by.entrySet()) out.add(o("ip", e.getKey(), "me", e.getKey().isEmpty(), "names", e.getValue()));
         return out;
     }
     String online() { String u = str(settings.get("online")); return u.isEmpty() ? onlineDefault : u; }
     Map<String, Object> info() {
         Map<String, Object> hs = platform == null ? o("on", false) : platform.hotspot();
-        return o("app", true, "port", (long) port, "ips", Net.lanIps(), "hotspot", hs, "online", online(), "internet", platform != null && platform.internet(), "clients", clients());
+        return o("app", true, "port", (long) port, "ips", Net.lanIps(), "hotspot", hs, "online", online(), "internet", platform != null && platform.internet(), "clients", clients(), "count", (long) deviceCount());
     }
 
     /* ================= transfert vers le site en ligne ================= */

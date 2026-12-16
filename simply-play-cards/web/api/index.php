@@ -41,6 +41,8 @@ function membersOut($gid) {
 function gameMeta($g) { $m = metaOf($g); return ['back' => jdec($g['back'] ?? null), 'look' => jdec($g['look'] ?? null), 'reqs' => reqsOf($g), 'id' => $g['id'], 'title' => $g['title'], 'code' => $g['code'], 'opts' => cleanOpts(jdec($g['opts'])), 'status' => $g['status'], 'match' => (int)$m['match'], 'wins' => $m['wins'], 'creator' => $g['creator'], 'created_at' => (int)$g['created_at']]; }
 /* 1.5 : demandes à l'organisateur (rejoindre une place tenue par une IA, remplacer un joueur absent) */
 const REQ_TTL = 180000;
+/* 1.7 : une place est libre si une IA la tient ou si le joueur a quitté la partie */
+function seatFree($gid, $s) { if (($s['k'] ?? '') === 'ai') return true; return (int)val('SELECT quit FROM ' . T('members') . ' WHERE game_id=? AND id=?', [$gid, $s['mid'] ?? '']) === 1; }
 function reqsOf($g) { $r = jdec($g['reqs'] ?? null); $now = nowms(); return is_array($r) ? array_values(array_filter($r, function ($x) use ($now) { return is_array($x) && $now - (int)($x['at'] ?? 0) < REQ_TTL; })) : []; }
 function adminOnline($gid, $except) { return (int)val('SELECT COUNT(*) FROM ' . T('members') . " WHERE game_id=? AND role='admin' AND quit=0 AND id<>? AND seen_at>?", [$gid, (string)$except, nowms() - 45000]) > 0; }
 function needApproval($g, $mid) { return $g['status'] === 'play' && adminOnline($g['id'], $mid); }
@@ -58,7 +60,7 @@ function exportGame($g) {
 /* donne l'administration à un autre joueur quand le créateur s'en va */
 function ensureAdmin($gid, $seats) {
     if (val('SELECT COUNT(*) FROM ' . T('members') . " WHERE game_id=? AND role='admin' AND quit=0", [$gid])) return;
-    foreach ($seats as $s) if (($s['k'] ?? '') === 'h') { q('UPDATE ' . T('members') . " SET role='admin' WHERE game_id=? AND id=?", [$gid, $s['mid']]); return; }
+    foreach ($seats as $s) if (($s['k'] ?? '') === 'h' && !(int)val('SELECT quit FROM ' . T('members') . ' WHERE game_id=? AND id=?', [$gid, $s['mid']])) { q('UPDATE ' . T('members') . " SET role='admin' WHERE game_id=? AND id=?", [$gid, $s['mid']]); return; }
 }
 
 /* ---------- routes publiques ---------- */
@@ -143,7 +145,7 @@ R('GET', '/invite/([a-z0-9]{6,16})', 'none', function ($c) {
     $seats = seatsOf($g); $out = [];
     foreach ($seats as $s) {
         if ($s['k'] === 'ai') $out[] = ['k' => 'ai', 'name' => $s['name'], 'av' => $s['av']];
-        else { $m = row('SELECT name,av FROM ' . T('members') . ' WHERE game_id=? AND id=?', [$g['id'], $s['mid']]); $out[] = ['k' => 'h', 'name' => $m ? $m['name'] : '?', 'av' => $m ? $m['av'] : 'b:0']; }
+        else { $m = row('SELECT name,av,quit FROM ' . T('members') . ' WHERE game_id=? AND id=?', [$g['id'], $s['mid']]); $out[] = ['k' => $m && (int)$m['quit'] ? 'free' : 'h', 'name' => $m ? $m['name'] : '?', 'av' => $m ? $m['av'] : 'b:0']; }
     }
     return ['gid' => $g['id'], 'title' => $g['title'], 'status' => $g['status'], 'opts' => cleanOpts(jdec($g['opts'])), 'seats' => $out];
 });
@@ -155,7 +157,7 @@ R('POST', '/invite/([a-z0-9]{6,16})', 'none', function ($c) {
     return tx(function () use ($code, $name, $av, $seat) {
         $gid = val('SELECT id FROM ' . T('games') . ' WHERE code=?', [$code]); if (!$gid) throw E(404, 'bad_code');
         $g = game($gid, true); $seats = seatsOf($g);
-        if ($seats[$seat]['k'] !== 'ai') throw E(409, 'seat_taken');
+        if (!seatFree($gid, $seats[$seat])) throw E(409, 'seat_taken');
         if ($g['moved']) throw E(404, 'bad_code');
         [$mid, $tok] = newMember($gid, $name, $av, 'member');
         if (needApproval($g, $mid)) { addReq($g, ['k' => 'join', 'mid' => $mid, 'seat' => $seat]); return ['gid' => $gid, 'mid' => $mid, 'token' => $tok, 'pending' => true]; }
@@ -273,7 +275,7 @@ R('POST', '/g/([a-z0-9]{6,16})/archive', 'member', function ($c) {
 R('POST', '/g/([a-z0-9]{6,16})/leave', 'member', function ($c) {
     $gid = $c['a'][0]; $me = $c['ses']['member_id'];
     $g = game($gid, true); $seats = seatsOf($g); $s = seatOf($seats, $me);
-    if ($s !== null) $seats[$s] = aiSeat($s + 3);
+    if ($s !== null && $g['status'] !== 'play') $seats[$s] = aiSeat($s + 3);
     q('UPDATE ' . T('members') . " SET quit=1, role='member' WHERE game_id=? AND id=?", [$gid, $me]);
     q('UPDATE ' . T('games') . ' SET seats=?, mver=mver+1' . ($g['host_member'] === $me ? ", host_member=''" : '') . ' WHERE id=?', [jenc($seats), $gid]);
     ensureAdmin($gid, $seats);
@@ -284,7 +286,7 @@ R('POST', '/g/([a-z0-9]{6,16})/take', 'member', function ($c) {
     $gid = $c['a'][0]; $me = $c['ses']['member_id']; $seat = G($c['b'], 'seat'); if (!is_int($seat) || $seat < 0 || $seat > 3) throw E(400, 'bad_seat');
     $g = game($gid, true); $seats = seatsOf($g);
     if (seatOf($seats, $me) !== null) throw E(409, 'already_seated');
-    if ($seats[$seat]['k'] !== 'ai') throw E(409, 'seat_taken');
+    if (!seatFree($gid, $seats[$seat])) throw E(409, 'seat_taken');
     if ($c['ses']['role'] !== 'admin' && needApproval($g, $me)) { addReq($g, ['k' => 'take', 'mid' => $me, 'seat' => $seat]); return ['ok' => true, 'pending' => true]; }
     $seats[$seat] = ['k' => 'h', 'mid' => $me];
     q('UPDATE ' . T('games') . ' SET seats=?, mver=mver+1 WHERE id=?', [jenc($seats), $gid]); return ['ok' => true];
@@ -294,13 +296,13 @@ R('POST', '/g/([a-z0-9]{6,16})/take', 'member', function ($c) {
 R('POST', '/g/([a-z0-9]{6,16})/replace', 'member', function ($c) {
     $gid = $c['a'][0]; $seat = G($c['b'], 'seat'); if (!is_int($seat) || $seat < 0 || $seat > 3) throw E(400, 'bad_seat');
     $g = game($gid, true); $seats = seatsOf($g);
-    if (seatOf($seats, $c['ses']['member_id']) === null) throw E(403, 'no_seat');
+    if (seatOf($seats, $c['ses']['member_id']) === null && $c['ses']['role'] !== 'admin') throw E(403, 'no_seat');
     if ($seats[$seat]['k'] !== 'h') throw E(409, 'seat_ai');
     $mid = $seats[$seat]['mid'];
-    $seen = (int)val('SELECT seen_at FROM ' . T('members') . ' WHERE game_id=? AND id=?', [$gid, $mid]);
-    if (nowms() - $seen < 45000) throw E(409, 'player_present');
+    $mm = row('SELECT seen_at,quit FROM ' . T('members') . ' WHERE game_id=? AND id=?', [$gid, $mid]);
+    if ($mm && !(int)$mm['quit'] && nowms() - (int)$mm['seen_at'] < 30000) throw E(409, 'player_present');
     if ($c['ses']['role'] !== 'admin' && adminOnline($gid, $c['ses']['member_id'])) { addReq($g, ['k' => 'replace', 'mid' => $c['ses']['member_id'], 'seat' => $seat, 'target' => $mid]); return ['ok' => true, 'pending' => true]; }
-    $seats[$seat] = aiSeat($seat + 4);
+    $ai = G($c['b'], 'ai'); $seats[$seat] = aiSeat($seat + 4, is_array($ai) ? $ai : []);
     q('UPDATE ' . T('games') . ' SET seats=?, mver=mver+1' . ($g['host_member'] === $mid ? ", host_member=''" : '') . ' WHERE id=?', [jenc($seats), $gid]);
     return ['ok' => true];
 });
@@ -329,7 +331,7 @@ R('POST', '/g/([a-z0-9]{6,16})/req', 'admin', function ($c) {
     $seats = seatsOf($g); $hostReset = false; $res = 'gone';
     if ($req && $ok) {
         $s = (int)$req['seat'];
-        if (($req['k'] === 'join' || $req['k'] === 'take') && ($seats[$s]['k'] ?? '') === 'ai' && seatOf($seats, $req['mid']) === null) { $seats[$s] = ['k' => 'h', 'mid' => $req['mid']]; $res = 'done'; }
+        if (($req['k'] === 'join' || $req['k'] === 'take') && seatFree($gid, $seats[$s]) && seatOf($seats, $req['mid']) === null) { $seats[$s] = ['k' => 'h', 'mid' => $req['mid']]; $res = 'done'; }
         elseif ($req['k'] === 'replace' && ($seats[$s]['k'] ?? '') === 'h' && $seats[$s]['mid'] === ($req['target'] ?? '')) { $seats[$s] = aiSeat($s + 4); $hostReset = $g['host_member'] === $req['target']; $res = 'done'; }
     } elseif ($req) $res = 'refused';
     q('UPDATE ' . T('games') . ' SET reqs=?, seats=?, mver=mver+1' . ($hostReset ? ", host_member=''" : '') . ' WHERE id=?', [jenc($r), jenc($seats), $gid]);

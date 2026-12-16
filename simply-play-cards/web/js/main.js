@@ -27,6 +27,7 @@ function go() {
   if (r === '/profil') return profileHome();
   if ((m = r.match(/^\/profil\/(\w+)$/))) return profilePage(m[1]);
   if (OFF.app) { location.replace('#/local'); return; }
+  if (OFF.on) return guestOnlineScreen();
   homeScreen();
 }
 addEventListener('hashchange', go);
@@ -41,10 +42,13 @@ function shell(title, body, navOn, sub, backTo) {
   $('#home').innerHTML = `<div class=hh>${navOn && navOn !== 'profil' ? '' : `<a class=ic href="${backTo || '#/'}" aria-label="Retour">${icon(IC.back, 24)}</a>`}<div style="flex:1;min-width:0"><h1>${title}</h1>${sub ? `<small>${sub}</small>` : ''}</div>${chip}</div><div class=pad id=hb>${body}</div>
   ${navOn ? `<nav class=bn aria-label="Navigation principale">${NAV().filter(x => x[3] !== 'wifi' || showWifiTab()).map(([h, l, ic, k, app]) => `<a href="${h}" class="${navOn === k ? 'on' : ''}"${app ? ` data-a="appgo" data-v="${app}"` : ''}>${icon(ic, 24)}<span>${l}</span>${k === 'wifi' && wifiCount() ? `<i class=bdg>${wifiCount()}</i>` : ''}</a>`).join('')}</nav>` : ''}`;
   $('#home').scrollTop = 0;
+  if (navOn && (OFF.app || appNew())) { clearInterval(shell.bt); shell.bt = setInterval(async () => { if ($('#home').hidden) return; if (OFF.app) await refreshInfo(); badgeR(); }, 5000); }
 }
+/* nombre d'appareils sur l'onglet Wi-Fi : seulement quand il y a un Wi-Fi local ou des invités */
+function badgeR() { const a = $$('.bn a').find(x => x.getAttribute('href') === '#/wifi'); if (!a) return; let b = a.querySelector('.bdg'); const n = wifiCount(); if (!n) { if (b) b.remove(); return; } if (!b) { b = document.createElement('i'); b.className = 'bdg'; a.appendChild(b); } b.textContent = n; }
 /* l'onglet Wi-Fi n'existe que dans l'appli ; dans la version web il est montré en aperçu pour valider l'ergonomie */
 const PREVIEW_APP = false;
-const showWifiTab = () => OFF.app || inApp() || PREVIEW_APP;
+const showWifiTab = () => OFF.app || OFF.on || inApp() || PREVIEW_APP;
 
 /* ================= mes parties en ligne ================= */
 async function refreshMine() {
@@ -84,7 +88,7 @@ function homeScreen() {
 }
 /* onglet « Sans Internet » : dans l'appli, les parties du téléphone ; sur le web, la présentation de l'appli + maquette */
 function localScreen() {
-  if (OFF.app) return homeScreen();
+  if (OFF.on) return homeScreen();
   if (appNew()) { location.replace('#/'); appGo('local', '#/local'); return; }
   shell('Sans Internet', localMockH(), 'local', 'Avec l’appli Android');
 }
@@ -95,7 +99,19 @@ function wifiScreen() {
     return;
   }
   if (appNew()) { location.replace('#/'); appGo('local', '#/wifi'); return; }
+  if (OFF.on) { shell('Wi-Fi local', guestWifiH(), 'wifi', 'Avec l’appli Android'); return; }
   shell('Wi-Fi local', wifiMockH(), 'wifi', 'Partager le réseau de ce téléphone');
+}
+/* invité sur le Wi-Fi du téléphone hôte (navigateur, sans Internet) */
+function guestOnlineScreen() {
+  const u = (OFF.online || 'https://simply-play-cards.letusgeek.com').replace(/\/+$/, '');
+  shell('Parties en ligne', `<div class="c empty"><h2>Pas d’Internet ici</h2><div class=m>Tu joues sur le Wi-Fi d’un téléphone, sans Internet. Tes parties en ligne seront accessibles dès que tu retrouveras Internet, sur :</div>
+    <div style="margin:10px 0"><a class="b p" href="${esc(u)}/" rel=noopener>${esc(u.replace(/^https?:\/\//, ''))}</a></div>
+    <div class=m>Les parties de ce téléphone sont dans l’onglet <a href="#/local">Sans Internet</a>.</div></div>`, 'home', 'Sur le site');
+}
+function guestWifiH() {
+  return `<div class="c empty"><h2>Partage ton propre Wi-Fi</h2><div class=m>Avec l’appli Android Simply Play Cards, ton téléphone peut lui aussi créer un Wi-Fi local, afficher le QR code pour tes amis et voir qui est connecté. Tu pourras la télécharger quand tu retrouveras Internet.</div>
+    <div style="margin-top:10px"><a class="b p" href="https://github.com/NichoZeGeek/jeu2cartes/releases" rel=noopener>${icon(IC.play, 18)} L’appli Android</a></div></div>`;
 }
 /* « … » d'une partie : archiver, renommer… et, dans l'appli, passer sans Internet */
 function gameMenu(gid) {
@@ -156,13 +172,14 @@ async function joinScreen(code) {
   shell('Rejoindre une partie', '<div class=m style="padding:20px;text-align:center">Chargement…</div>');
   let inv; try { inv = await api('GET', '/invite/' + code); } catch (e) { $('#hb').innerHTML = `<div class=c><p>${esc(errMsg(e))}</p><a class="b w" href="#/">Retour</a></div>`; return; }
   const have = entry(inv.gid);
-  if (have) { $('#hb').innerHTML = `<div class=c><h2>${esc(inv.title)}</h2><p class=m>Tu fais déjà partie de cette partie.</p><a class="b p w" href="#/g/${esc(inv.gid)}">Ouvrir la partie</a></div>`; return; }
-  let pick = inv.seats.findIndex(s => s.k === 'ai');
+  const free = s => s.k !== 'h';
+  if (have && !inv.seats.some(free)) { $('#hb').innerHTML = `<div class=c><h2>${esc(inv.title)}</h2><p class=m>Tu fais déjà partie de cette partie.</p><a class="b p w" href="#/g/${esc(inv.gid)}">Ouvrir la partie</a></div>`; return; }
+  let pick = inv.seats.findIndex(free);
   const POS = [[50, 86], [86, 46], [50, 12], [14, 46]];
   const draw = () => {
     $('#hb').innerHTML = `<div class=c><h2>${esc(inv.title)}</h2><div class=m>${esc(rulesTxt(inv.opts))}${inv.status === 'play' ? ' · partie déjà commencée : tu prends la place d’une IA, avec ses cartes' : ''}</div></div>
      <div class=c><label class=lab for=jname>Ton pseudo</label><div class=row style="flex-wrap:nowrap"><button class=avb data-a="goprofj" aria-label="Changer mon avatar">${avHTML(myAv())}</button><input type=text id=jname maxlength="24" value="${esc(P.name || acctPseudo())}" placeholder="Ton pseudo"></div></div>
-     <div class=c><div class=m style="margin-bottom:8px">Choisis ta place (Nord-Sud contre Est-Ouest)</div><div class=minit>${inv.seats.map((s, i) => `<button class="mseat${s.k === 'ai' ? '' : ' taken'}${pick === i ? ' on' : ''}" style="left:${POS[i][0]}%;top:${POS[i][1]}%" ${s.k === 'ai' ? `data-a="jseat" data-v="${i}"` : 'disabled'}><span class=av>${avHTML(s.av, s.k === 'ai')}</span><small>${esc(s.name)}${s.k === 'ai' ? ' (IA)' : ''}</small></button>`).join('')}</div></div>
+     <div class=c><div class=m style="margin-bottom:8px">Choisis ta place (Nord-Sud contre Est-Ouest)</div><div class=minit>${inv.seats.map((s, i) => `<button class="mseat${free(s) ? '' : ' taken'}${pick === i ? ' on' : ''}" style="left:${POS[i][0]}%;top:${POS[i][1]}%" ${free(s) ? `data-a="jseat" data-v="${i}"` : 'disabled'}><span class=av>${avHTML(s.av, s.k === 'ai')}</span><small>${esc(s.name)}${s.k === 'ai' ? ' (IA)' : ''}</small></button>`).join('')}</div></div>
      <button class="b p w" data-a="dojoin" ${pick < 0 ? 'disabled' : ''}>${pick < 0 ? 'Aucune place libre' : 'Rejoindre la partie'}</button>`;
   };
   draw();
@@ -171,6 +188,12 @@ async function joinScreen(code) {
 async function doJoin(btn) {
   const c = joinScreen.ctx, name = $('#jname').value.trim(); if (!name) { toast('Choisis un pseudo'); return; }
   P.name = name; saveP(); btn.disabled = true;
+  const have = entry(c.inv.gid);
+  if (have) {   // déjà inscrit (par exemple spectateur) : on demande la place avec son propre accès
+    try { const r = await api('POST', `/g/${have.gid}/take`, { seat: c.pick() }, have.token); if (r.pending) toast('Demande envoyée à l’organisateur : il doit accepter que tu prennes cette place.', 5000); }
+    catch (e) { if (e.code !== 'already_seated') { toast(errMsg(e)); btn.disabled = false; return; } }
+    location.hash = `#/g/${have.gid}/jeu`; return;
+  }
   try { const r = await api('POST', '/invite/' + c.code, { seat: c.pick(), name, av: myAv() }); addGame({ gid: r.gid, mid: r.mid, token: r.token, title: c.inv.title }); if (r.pending) { toast('Demande envoyée à l’organisateur : il doit accepter que tu prennes cette place.', 5000); } location.hash = `#/g/${r.gid}/jeu`; }
   catch (e) { toast(errMsg(e)); btn.disabled = false; if (e.code === 'seat_taken') joinScreen(c.code); }
 }
@@ -235,7 +258,7 @@ const PAGES = {
   discussion: () => `<div class=c>${tg('tgchat', P.chatBar !== false, 'Bandeau de discussion sur le plateau', 'déplier pour écrire sans quitter le jeu')}${tg('tgbub', P.bubbles !== false, 'Bulles près des joueurs', 'les messages s’affichent à côté des avatars')}</div>
     <div class=c><h2>Messages tout prêts</h2><div class=m>Un toucher pour les envoyer pendant la partie.</div>${quickEdH(quickMsgs(), 'pq')}</div>`,
   notifications: () => `<div class=c>${tg('tgnturn', P.notif.turn, 'Me prévenir quand c’est à moi de jouer', 'notification si l’écran du jeu n’est pas affiché')}${tg('tgnmsg', P.notif.msg, 'Me prévenir des nouveaux messages')}${tg('tgvib', P.vib, 'Vibrations')}${tg('tgsnd', P.sound, 'Bruit des cartes')}
-     <div class=m style="margin-top:6px">${'Notification' in window ? (Notification.permission === 'granted' ? 'Notifications autorisées sur cet appareil.' : Notification.permission === 'denied' ? 'Notifications bloquées dans les réglages du navigateur.' : 'Le navigateur te demandera l’autorisation.') : 'Ce navigateur ne gère pas les notifications.'} Réglage par défaut : chaque partie peut avoir le sien (onglet Paramètres).</div></div>`,
+     <div class=m style="margin-top:6px">${window.SPCApp && SPCApp.notify ? 'L’appli te prévient quand l’écran du jeu n’est pas affiché (autorise ses notifications dans les réglages Android si besoin).' : location.protocol !== 'https:' && OFF.on ? 'Sur le Wi-Fi du téléphone, ce navigateur ne peut pas afficher de notifications : installe l’appli pour en recevoir.' : 'Notification' in window ? (Notification.permission === 'granted' ? 'Notifications autorisées sur cet appareil.' : Notification.permission === 'denied' ? 'Notifications bloquées dans les réglages du navigateur.' : 'Le navigateur te demandera l’autorisation.') : 'Ce navigateur ne gère pas les notifications.'} Réglage par défaut : chaque partie peut avoir le sien (onglet Paramètres).</div></div>`,
   archivage: () => `<div class=c><span class=lab style="margin-top:0">Parties terminées</span>${seg('setarch', P.arch.auto | 0, [[0, 'Je les archive moi-même'], [7, 'Archivées après 7 j'], [30, 'Après 30 j']])}
      <span class=lab>Durée de vie des parties que je crée</span>${seg('setttl', P.arch.ttl | 0, [[0, 'Celle du site'], [30, '30 j'], [90, '3 mois'], [365, '1 an']])}
      <div class=m style="margin-top:6px">Une partie sans activité pendant cette durée est supprimée automatiquement. L’organisateur peut la changer pour chaque partie.</div></div>`,
@@ -247,6 +270,7 @@ const PAGEJS = {
   ia: () => [0, 1, 2].forEach(i => { const x = $('#pai' + i); x.onchange = () => { const v = aiNames(); v[i] = x.value.trim() || v[i]; P.aiNames = v; saveP(); profilePage.draw(); }; }),
   discussion: () => quickEdBind('pq', l => { P.quick = l; saveP(); }),
 };
+addEventListener('spc-pushprofile', () => pushProfile());
 let ppT; function pushProfile() { clearTimeout(ppT); ppT = setTimeout(() => { for (const g of GL) api('POST', `/g/${g.gid}/me`, { name: myName(), av: myAv() }, g.token).catch(() => {}); }, 800); }
 function loadImg(src) { return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; }); }
 async function avatarUpload(again, done) {
@@ -263,7 +287,7 @@ function avatarSheet(done) {
 const refreshAvBtn = () => { $$('.avb[data-a^="goprof"]').forEach(x => x.innerHTML = avHTML(myAv())); $$('.mechip').forEach(x => x.innerHTML = `${avHTML(myAv())}<span>${esc(myName())}</span>`); if (route() === '/profil') profileHome(); };
 async function backUpload() { const im = await pickImage(); if (!im) return; const url = await editImage(im, 'back'); if (!url) return; P.backImgs.push(url); if (P.backImgs.length > MAXBK) P.backImgs.shift(); P.back = { c: P.backImgs.length - 1 }; if (!saveP()) { toast('Image trop lourde pour ce téléphone'); } document.documentElement.style.setProperty('--back', backCSS(profBack())); toast('Nouveau dos de cartes'); profilePage.draw && profilePage.draw(); }
 /* éditeur des messages tout prêts (profil et paramètres d'une partie) */
-export const quickEdH = (list, id) => `<div class=qed id=${id}>${list.map((m, i) => `<div class=row style="flex-wrap:nowrap;margin-top:6px"><label class=sr for=${id}${i}>Message ${i + 1}</label><input type=text id=${id}${i} maxlength="40" value="${esc(m)}" style="flex:1;min-width:0"><button class="ic" data-q="del" data-i="${i}" aria-label="Supprimer ce message">${icon(IC.trash, 18)}</button></div>`).join('')}
+export const quickEdH = (list, id) => `<div class=qed id=${id}>${list.map((m, i) => `<div class=row style="flex-wrap:nowrap;margin-top:6px"><label class=sr for=${id}${i}>Message ${i + 1}</label><input type=text id=${id}${i} maxlength="40" value="${esc(m)}" style="flex:1;min-width:0"><button class="ic qmv" data-q="up" data-i="${i}" ${i ? '' : 'disabled'} aria-label="Monter ce message">${icon(IC.up, 18)}</button><button class="ic qmv" data-q="dn" data-i="${i}" ${i < list.length - 1 ? '' : 'disabled'} aria-label="Descendre ce message">${icon(IC.up, 18)}</button><button class="ic" data-q="del" data-i="${i}" aria-label="Supprimer ce message">${icon(IC.trash, 18)}</button></div>`).join('')}
   <div class=row style="margin-top:8px">${list.length < 10 ? `<button class="b s" data-q="add">${icon(IC.plus, 16)} Ajouter</button>` : ''}<button class="b s" data-q="reset">Messages d’origine</button></div></div>`;
 export function quickEdBind(id, save) {
   const box = $('#' + id); if (!box) return;
@@ -271,6 +295,7 @@ export function quickEdBind(id, save) {
   box.querySelectorAll('input').forEach(x => { x.onchange = () => save(read()); });
   box.onclick = e => { const b = e.target.closest('[data-q]'); if (!b) return; e.stopPropagation(); let l = read();
     if (b.dataset.q === 'del') l = [...box.querySelectorAll('input')].map(x => x.value.trim()).filter((v, i) => i !== +b.dataset.i && v);
+    if (b.dataset.q === 'up' || b.dataset.q === 'dn') { l = [...box.querySelectorAll('input')].map(x => x.value.trim()); const i = +b.dataset.i, j = b.dataset.q === 'up' ? i - 1 : i + 1; if (j >= 0 && j < l.length) [l[i], l[j]] = [l[j], l[i]]; l = l.filter(Boolean); }
     if (b.dataset.q === 'add') l.push('Nouveau message');
     if (b.dataset.q === 'reset') l = QUICK0.slice();
     save(l); box.outerHTML = quickEdH(l, id); quickEdBind(id, save); if (b.dataset.q === 'add') { const ins = $('#' + id).querySelectorAll('input'); const last = ins[ins.length - 1]; last.focus(); last.select(); } };
@@ -337,11 +362,11 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
   if (a === 'appgo') e.preventDefault();
   if (a === 'shx') { closeSheet(); return; }
-  if (a === 'home') { location.hash = OFF.app ? '#/local' : '#/'; return; }
+  if (a === 'home') { location.hash = OFF.on ? '#/local' : '#/'; return; }
   if (a === 'forget') { dropGame(b.dataset.g); closeSheet(); location.hash = '#/'; return; }
   if (syncClick(a, b)) return;
   if (modeClick(a)) return;
-  if (OFF.on && await homeClick(a)) { if (route() === '/' || route() === '') homeScreen(); return; }
+  if (OFF.on && await homeClick(a)) { await refreshInfo(); if (route() === '/wifi') wifiScreen(); return; }
   if (current() && !$('#game').hidden) { if (a === 'prof') { location.hash = '#/profil'; return; } if (await gameClick(a, b)) return; }
   if (a === 'mktransfer' || a === 'mkclose') { mockClick(a, b); return; }
   if (mockClick(a, b)) return;
@@ -411,11 +436,12 @@ document.addEventListener('click', async e => {
 /* ================= démarrage ================= */
 applyTheme(); document.documentElement.style.setProperty('--back', backCSS(profBack()));
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});
+addEventListener('spc-profile', () => { applyTheme(); document.documentElement.style.setProperty('--back', backCSS(profBack())); if ($('#game').hidden) go(); });
 /* appelé par l'appli : une partie passée d'une vue à l'autre arrive dans la liste */
 window.SPC_addGame = g => { try { if (!g || !g.gid || !g.token) return; addGame({ gid: g.gid, mid: g.mid, token: g.token, title: g.title || 'Partie' }); if (route() === '/' || route() === '' || route() === '/local') refreshMine().then(homeScreen); } catch (e) {} };
 detect().then(() => {
   if (!OFF.on) vaultPull().then(ch => { if (ch && (route() === '/' || route() === '')) refreshMine().then(homeScreen); });
   go();
   /* appli : l'état du Wi-Fi local et d'Internet change, on rafraîchit la carte de l'accueil */
-  if (OFF.app) window.SPC_onNet = () => import('./offline.js').then(m => m.refreshInfo()).then(() => { if (route() === '/' || route() === '') homeScreen(); });
+  if (OFF.app) window.SPC_onNet = () => import('./offline.js').then(m => m.refreshInfo()).then(() => { if (route() === '/wifi') { setHTML($('#hb'), wifiH()); badgeR(); } else badgeR(); });
 });

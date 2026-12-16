@@ -23,13 +23,21 @@ public final class WebServer {
     /** Fichiers du jeu (assets Android, ou dossier pour les essais). null si absent. */
     public interface Assets { InputStream open(String path) throws IOException; }
 
-    final Api api; final Assets assets; final int port; ServerSocket ss; final ExecutorService pool = Executors.newCachedThreadPool(r -> { Thread t = new Thread(r, "spc-http"); t.setDaemon(true); return t; });
+    final Api api; public final Assets assets; final int port; ServerSocket ss; final ExecutorService pool = Executors.newCachedThreadPool(r -> { Thread t = new Thread(r, "spc-http"); t.setDaemon(true); return t; });
     volatile boolean running;
 
-    public WebServer(Api api, Assets assets, int port) { this.api = api; this.assets = assets; this.port = port; api.port = port; }
+    final javax.net.ssl.SSLContext ssl;
+    public WebServer(Api api, Assets assets, int port) { this(api, assets, port, null); }
+    /** ssl non nul : connexion sécurisée (HTTPS), pour que les navigateurs des invités puissent utiliser le micro */
+    public WebServer(Api api, Assets assets, int port, javax.net.ssl.SSLContext ssl) { this.api = api; this.assets = assets; this.port = port; this.ssl = ssl; if (ssl == null) api.port = port; else api.tlsPort = port; }
+    public static javax.net.ssl.SSLContext sslFrom(InputStream p12, char[] pass) throws Exception {
+        java.security.KeyStore ks = java.security.KeyStore.getInstance("PKCS12"); ks.load(p12, pass);
+        javax.net.ssl.KeyManagerFactory kmf = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm()); kmf.init(ks, pass);
+        javax.net.ssl.SSLContext c = javax.net.ssl.SSLContext.getInstance("TLS"); c.init(kmf.getKeyManagers(), null, null); return c;
+    }
 
     public void start() throws IOException {
-        ss = new ServerSocket(); ss.setReuseAddress(true); ss.bind(new InetSocketAddress((InetAddress) null, port), 64); running = true;
+        ss = ssl != null ? ssl.getServerSocketFactory().createServerSocket() : new ServerSocket(); ss.setReuseAddress(true); ss.bind(new InetSocketAddress((InetAddress) null, port), 64); running = true;
         Thread t = new Thread(() -> {
             while (running) {
                 try { Socket s = ss.accept(); pool.execute(() -> serve(s)); }
@@ -54,6 +62,7 @@ public final class WebServer {
                 String method = p[0], target = p[1], path = target, qs = ""; int qi = target.indexOf('?'); if (qi >= 0) { path = target.substring(0, qi); qs = target.substring(qi + 1); }
                 try { path = URLDecoder.decode(path.replace("+", "%2B"), "UTF-8"); } catch (Exception e) { send(out, 400, "text/plain", "bad".getBytes(), keep, null); break; }
                 long len = 0; try { len = Long.parseLong(h.getOrDefault("content-length", "0")); } catch (Exception e) { len = -1; }
+                if (!loop) api.seen(s.getInetAddress().getHostAddress());
                 boolean isApi = path.startsWith("/api/");
                 long max = isApi && api.isBig(method, path) ? 2097152 : 262144;
                 if (len < 0 || len > max || h.containsKey("transfer-encoding")) { send(out, 413, "application/json; charset=utf-8", "{\"error\":\"too_big\"}".getBytes(), false, null); break; }
@@ -83,7 +92,12 @@ public final class WebServer {
         if (!method.equals("GET") && !method.equals("HEAD")) { send(out, 405, "text/plain", new byte[0], keep, null); return; }
         if (path.equals("/") || path.isEmpty()) path = "/index.html";
         if (path.contains("..") || path.contains("\\") || path.startsWith("/api") || path.startsWith("/admin") || path.endsWith(".php") || path.endsWith(".md")) { send(out, 404, "text/plain; charset=utf-8", "Introuvable".getBytes(StandardCharsets.UTF_8), keep, null); return; }
-        if (path.equals("/sw.js")) { send(out, 404, "text/plain", new byte[0], keep, null); return; }   // pas de cache hors ligne : le serveur est sur le téléphone
+        if (path.equals("/sw.js")) {   // pas de cache hors ligne (le serveur est sur le téléphone) : seulement les notifications des invités
+            byte[] js = ("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(clients.claim()));"
+                + "self.addEventListener('notificationclick',e=>{e.notification.close();const u=(e.notification.data&&e.notification.data.url)||'/';"
+                + "e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(l=>{for(const c of l)if('focus' in c)return c.focus();return clients.openWindow(u);}));});").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            send(out, 200, "text/javascript; charset=utf-8", js, keep, null); return;
+        }
         InputStream is = null; try { is = assets.open(path.substring(1)); } catch (IOException e) { is = null; }
         if (is == null) { send(out, 404, "text/plain; charset=utf-8", "Introuvable".getBytes(StandardCharsets.UTF_8), keep, null); return; }
         ByteArrayOutputStream b = new ByteArrayOutputStream(); byte[] buf = new byte[16384]; int n; while ((n = is.read(buf)) > 0) b.write(buf, 0, n); is.close();

@@ -31,8 +31,18 @@ export const profBack = () => (P.back && P.back.c != null && P.backImgs[P.back.c
 export const quickMsgs = () => (Array.isArray(P.quick) && P.quick.length ? P.quick : QUICK0);
 export function applyTheme() { const t = P.theme || 'auto', r = document.documentElement; if (t === 'auto') r.removeAttribute('data-theme'); else r.dataset.theme = t; }
 window.SPC_PREFS = P;
-export function saveP(touch = true) { if (touch) P.at = Date.now(); if (!ls.set('spc.profile', P)) return false; vaultSoon(); return true; }
-export const acctPseudo = () => { const a = ls.get('spc.account'); return a && a.account ? a.account.pseudo || '' : ''; };
+export function saveP(touch = true) { if (touch) P.at = Date.now(); if (!ls.set('spc.profile', P)) return false; vaultSoon(); appShare(); return true; }
+/* appli Android : un seul profil pour la vue en ligne et la vue sans Internet (pseudo, avatars, dos, réglages, compte) */
+function appShare() { try { if (window.SPCApp && SPCApp.saveProfile) SPCApp.saveProfile(JSON.stringify({ profile: P, acct: ls.get('spc.account') && ls.get('spc.account').account || null })); } catch (e) {} }
+function appAdopt(json) {
+  try { const d = JSON.parse(json || 'null'); if (!d || !d.profile || (d.profile.at || 0) <= (P.at || 0)) return false;
+    for (const k of Object.keys(P)) if (!(k in d.profile)) delete P[k]; Object.assign(P, d.profile); ls.set('spc.profile', P);
+    if (d.acct && location.protocol === 'http:') ls.set('spc.acctinfo', d.acct); return true; } catch (e) { return false; }
+}
+try { if (window.SPCApp && SPCApp.profile) appAdopt(SPCApp.profile()); } catch (e) {}
+/* l'autre vue a changé le profil : on l'adopte tout de suite */
+window.SPC_profile = json => { if (appAdopt(json)) { try { window.dispatchEvent(new Event('spc-profile')); } catch (e) {} } };
+export const acctPseudo = () => { const a = ls.get('spc.account'), i = ls.get('spc.acctinfo'); return a && a.account ? a.account.pseudo || '' : (i && i.pseudo) || ''; };
 export const myName = () => (P.name || '').trim() || acctPseudo() || 'Moi';
 
 /* ---------- mes parties : jetons d'accès (comme les groupes de Cuenta mi !) ---------- */

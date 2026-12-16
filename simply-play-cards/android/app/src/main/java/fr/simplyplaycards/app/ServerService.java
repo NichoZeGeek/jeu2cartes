@@ -28,7 +28,7 @@ import fr.simplyplaycards.server.WebServer;
 
 /** Garde le serveur du jeu allumé (service au premier plan), même écran éteint : les invités continuent de jouer. */
 public final class ServerService extends Service {
-    static volatile Api api; static volatile WebServer web; static volatile int port;
+    static volatile Api api; static volatile WebServer web, tls; static volatile int port;
     interface Listener { void changed(); }
     static volatile Listener listener;
     static final String STOP = "fr.simplyplaycards.STOP";
@@ -79,7 +79,14 @@ public final class ServerService extends Service {
         WebServer.Assets assets = path -> { try { return am.open("www/" + path); } catch (FileNotFoundException e) { return null; } };
         for (int p = 8080; p <= 8090; p++) {
             WebServer w = new WebServer(a, assets, p);
-            try { w.start(); web = w; api = a; port = p; return; } catch (IOException e) { /* port occupé : suivant */ }
+            try { w.start(); web = w; api = a; port = p; break; } catch (IOException e) { /* port occupé : suivant */ }
+        }
+        /* même jeu en HTTPS (certificat du téléphone, à accepter une fois) : les navigateurs des invités n'autorisent le micro qu'en connexion sécurisée */
+        if (web != null) {
+            try (InputStream in = am.open("tls/spc-local.p12")) {
+                javax.net.ssl.SSLContext ctx = WebServer.sslFrom(in, "simplyplay".toCharArray());
+                for (int p = 8443; p <= 8453; p++) { WebServer t = new WebServer(api, assets, p, ctx); try { t.start(); tls = t; break; } catch (IOException e) { /* suivant */ } }
+            } catch (Exception e) { /* pas de HTTPS : l'audio des invités restera indisponible */ }
         }
     }
     static boolean hasInternet(Context ctx) {
@@ -97,8 +104,8 @@ public final class ServerService extends Service {
     @Override public void onDestroy() {
         Hotspot.stop();
         if (netCb != null) try { ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(netCb); } catch (Exception e) {}
-        WebServer w = web; Api a = api; web = null; api = null; port = 0;
-        if (w != null) w.stop(); if (a != null) a.stop();
+        WebServer w = web, t2 = tls; Api a = api; web = null; tls = null; api = null; port = 0;
+        if (w != null) w.stop(); if (t2 != null) t2.stop(); if (a != null) a.stop();
         if (wake != null && wake.isHeld()) wake.release(); if (wifi != null && wifi.isHeld()) wifi.release();
         super.onDestroy();
     }

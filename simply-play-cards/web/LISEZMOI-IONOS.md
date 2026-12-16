@@ -35,6 +35,16 @@ Activez le certificat SSL (HTTPS) : il est nécessaire pour installer l'appli su
 ## Mises à jour
 Renvoyez les fichiers modifiés **sauf `api/config.php` et `api/acct_key.php`**. La base est mise à jour toute seule au premier appel.
 
+### 1.7 (16 décembre 2026)
+- Un joueur qui quitte la partie (ou ne répond plus pendant environ 50 s) la met en pause pour tout le monde. L'organisateur choisit : l'attendre, ou le remplacer par une IA dont il règle le nom, le niveau et la prise de risque. « Libérer » une place passe par le même formulaire, et toute la table est prévenue par une pop-up.
+- Onglet Joueurs : toucher son avatar ou son nom permet de changer son pseudo et son avatar.
+- Panneau d'enchère repliable pour voir la table ; discussion du plateau ouverte sans faire monter le clavier ; messages tout prêts réordonnables.
+- « Historique et corrections » retiré des Réglages (il reste dans Scores › Graphiques, bouton crayon).
+- Le dernier pli consulté reste devant les cartes jouées entre-temps.
+- Graphiques : évolution des scores en haut, camembert et plis cumulés par équipe en bas ; seul un graphique en plein écran peut pivoter, le reste de l'appli reste en portrait.
+- Notifications « à toi de jouer » / « nouveau message » corrigées sur téléphone (via le service worker).
+- Invités du Wi-Fi local : quatre onglets, et un lien vers la version sécurisée du téléphone pour utiliser micro et caméra.
+
 ### 1.6.1 (16 décembre 2026)
 - Va avec l'appli Android 1.6 : les onglets « Sans Internet » et « Wi-Fi » font passer directement à la vue du téléphone, et les transferts se lancent depuis le « … » d'une partie, avec la pop-up d'avancement.
 - Sur le site seul (navigateur), l'onglet Wi-Fi est masqué ; « Sans Internet » présente l'appli.
