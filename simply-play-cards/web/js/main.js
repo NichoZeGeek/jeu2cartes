@@ -1,19 +1,32 @@
 // Simply Play Cards — accueil (mes parties), création, invitation, profil, compte. Routage par #/… comme Cuenta mi !.
 import { $, $$, esc, sleep, toast, sheet, closeSheet, ask, avHTML, avatarSVG, BANK, BACKS, backCSS, fmtDate, icon, IC, setHTML } from './util.js';
-import { P, saveP, myName, myAv, profBack, acctPseudo, GL, saveGL, entry, addGame, dropGame, api, errMsg, acct, vaultPull, vaultPush, vaultData, mergeVault, quickMsgs, QUICK0, applyTheme, SKINS } from './store.js';
+import { P, saveP, myName, myAv, profBack, acctPseudo, GL, saveGL, entry, addGame, dropGame, api, errMsg, acct, vaultPull, vaultPush, vaultData, mergeVault, quickMsgs, QUICK0, applyTheme, SKINS, onlyGame } from './store.js';
 import { localMockH, wifiMockH, mockClick } from './mock.js';
 import { pickImage, editImage } from './editor.js';
-import { OFF, detect, wifiH, refreshInfo, homeClick, modeClick, syncClick, syncStatus, showSync, openExternal, inApp, appNew, appGo, appInternet, wifiCount, xferUp, xferDown } from './offline.js';
+import { OFF, isGuest, detect, wifiH, refreshInfo, homeClick, modeClick, syncClick, syncStatus, showSync, openExternal, inApp, appNew, appGo, appInternet, wifiCount, xferUp, xferDown } from './offline.js';
 import { openGame, closeGame, current, gameClick, rulesForm, rulesTxt, setTab, scoreTiles } from './game.js';
 
 let MINE = []; let homeTab = 'live'; let mineT = null;
 const route = () => (location.hash || '#/').slice(1);
 
 /* ================= routage ================= */
+/* invité sans partie : on explique comment en rejoindre une */
+function guestWaitScreen() {
+  $('#home').innerHTML = (`<div class=hh><div><h1>Simply Play Cards</h1><small>Partie sans Internet</small></div></div>
+  <div class=pad><div class=c><h2>Aucune partie en cours</h2><p class=m style="margin:0 0 10px">Pour rejoindre une partie, demande à l’organisateur de t’afficher le QR code d’invitation (onglet <b>Joueurs</b> de sa partie), puis scanne-le avec l’appareil photo de ton téléphone.</p>
+  <p class=m style="margin:0">Tu es connecté au Wi-Fi de son téléphone : depuis ce navigateur, tu joues à une partie à la fois. Pour créer tes propres parties et garder ton historique, installe l’appli <b>Simply Play Cards</b> (Android) quand tu auras retrouvé Internet.</p></div></div>`); $("#home").__h = null;
+}
 function go() {
   const r = route(); closeSheet(); const xf = document.querySelector('.xfer'); if (xf) xf.remove();
   let m;
-  if ((m = r.match(/^\/g\/([a-z0-9]{6,16})(?:\/(\w+))?$/))) { if (openGame(m[1], m[2])) return; toast('Cette partie n’est pas dans ta liste.'); location.hash = '#/'; return; }
+  /* invité sans l'appli : la partie, le lien de connexion et l'invitation, rien d'autre */
+  if (isGuest() && !/^\/(g|c|j)\//.test(r)) { const l = GL.find(x => !x.quit && !x.arch); if (l) { location.replace('#/g/' + l.gid + '/jeu'); return; } closeGame(); $('#home').hidden = false; return guestWaitScreen(); }
+  if ((m = r.match(/^\/g\/([a-z0-9]{6,16})(?:\/(\w+))?$/)) && isGuest() && entry(m[1])) {
+    /* une seule partie à la fois : l'invité quitte proprement l'ancienne (sa place se libère pour l'organisateur) */
+    GL.filter(x => x.gid !== m[1]).forEach(x => api('POST', `/g/${x.gid}/leave`, {}, x.token).catch(() => {}));
+    onlyGame(m[1]);
+  }
+  if (m) { if (openGame(m[1], m[2])) return; toast('Cette partie n’est pas dans ta liste.'); location.hash = '#/'; return; }
   closeGame(); $('#home').hidden = false;
   if ((m = r.match(/^\/c\/([a-z0-9]{6,16})\/([a-z0-9]{6,16})\/([A-Za-z0-9_-]{20,})$/))) { if (!entry(m[1])) addGame({ gid: m[1], mid: m[2], token: m[3], title: 'Partie' }); history.replaceState(null, '', '#/g/' + m[1] + '/jeu'); toast('Partie ajoutée sur cet appareil'); return go(); }
   if ((m = r.match(/^\/j\/([a-z0-9]{6,16})$/))) return joinScreen(m[1]);

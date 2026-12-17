@@ -5,7 +5,7 @@ import { $, $$, sleep, RN, clamp, esc, BACKS, cardHTML, BANK, avatarSVG, sOf, is
 import { P, saveP, api, errMsg, myName, myAv, profBack, entry, addGame, dropGame, saveGL, quickMsgs, QUICK0, GL as GLs0 } from './store.js';
 const GLs = () => GLs0;
 import { lineChart, pieChart } from './charts.js';
-import { OFF, base, copyText, shareText, doPrint, askSync, syncStatus, showSync, movedSheet, localLinks } from './offline.js';
+import { OFF, isGuest, base, copyText, shareText, doPrint, askSync, syncStatus, showSync, movedSheet, localLinks } from './offline.js';
 import { qrSvg, qrCanvas } from './qr.js';
 import { slam, fistSVG } from './fx.js';
 import { Voice } from './rtc.js';
@@ -253,7 +253,7 @@ async function onEvent(e, v, later) {
 
 /* ================= coquille de l'écran ================= */
 function renderShell() {
-  $('#game').innerHTML = `<header class=gh><button class=ic data-a="home" aria-label="Retour à mes parties">${icon(IC.back, 24)}</button>
+  $('#game').innerHTML = `<header class="gh${isGuest() ? ' guest' : ''}">${isGuest() ? '' : `<button class=ic data-a="home" aria-label="Retour à mes parties">${icon(IC.back, 24)}</button>`}
    <div class=t><b id=gtitle></b><small id=gsub></small></div><span id=net class=netb hidden>Hors ligne…</span><div class=sc id=gsc></div><button class=ic data-a="qr" aria-label="QR code d’invitation">${icon(IC.qr, 24)}</button></header>
    <div id=vjeu class=tabv><div id=table><div id=world><div id=seats></div><div id=bidlog></div><div id=piles></div><div id=spreads></div><div id=trick></div><div id=status></div></div><div id=chip></div><button id=zoom0 class=zb data-a="zoom0" hidden>1:1</button><div id=stage></div></div>
     <div id=ctl></div><button id=fistb hidden type=button></button><div id=shade></div><div id=hand></div><div id=exphead><b>Ta main</b><span>Touche une carte pour la choisir · glisse vers le bas pour refermer</span></div>
@@ -711,7 +711,7 @@ function joueursH() {
   const segb = (p, k, list, cur) => `<div class=seg>${list.map(([x, l]) => `<button class="${cur === x ? 'on' : ''}" data-a="aiset" data-p="${p}" data-k="${k}" data-v="${x}" ${adm ? '' : 'disabled'}>${l}</button>`).join('')}</div>`;
   const seatRow = p => { const k = seatK(p), isMe = k.k === 'h' && k.mid === M.me, mem = k.k === 'h' ? M.members.find(x => x.id === k.mid) : null, rel = (p - mySeat() + 4) & 3;
     return `<div class=who>${isMe ? '<button class=meed data-a="meedit" aria-label="Modifier mon pseudo et mon avatar">' : ''}<div class=av>${avOf(p)}</div><div class=nm><b>${esc(nameOf(p))}${k.k === 'ai' ? ' <span class=m>(IA)</span>' : ''}${isMe ? ' <span class=m>(toi)</span>' : ''}</b><span class=m>${seated() ? (rel === 0 ? 'toi' : rel === 2 ? 'partenaire' : 'adversaire') : (team(p) ? 'équipe Est-Ouest' : 'équipe Nord-Sud')}${mem ? (mem.online ? ' · <span class=pos>en ligne</span>' : ' · absent') : ''}${mem && mem.media > 0 ? ' · audio' : ''}${k.k === 'h' && k.mid === M.hostMember ? ' · mène la partie' : ''}</span></div>${isMe ? `<span class=meic>${icon(IC.pen || IC.edit, 16)}</span></button>` : ''}
-     ${k.k === 'ai' && !seated() ? `<button class="b s p" data-a="take" data-p="${p}">Prendre</button>` : ''}${k.k === 'h' && adm && !isMe ? `<button class="b s" data-a="free" data-p="${p}">Libérer</button>` : ''}${k.k === 'h' && !isMe && (seated() || adm) && mem && (!mem.online || mem.quit) && M.status === 'play' ? `<button class="b s" data-a="replace" data-p="${p}">Faire jouer une IA</button>` : ''}</div>
+     ${k.k === 'ai' && !seated() ? `<button class="b s p" data-a="take" data-p="${p}">Prendre</button>` : ''}${k.k === 'h' && adm && !isMe ? `<button class="b s" data-a="free" data-p="${p}">Libérer</button>` : ''}${k.k === 'h' && !isMe && !isGuest() && (seated() || adm) && mem && (!mem.online || mem.quit) && M.status === 'play' ? `<button class="b s" data-a="replace" data-p="${p}">Faire jouer une IA</button>` : ''}</div>
      ${k.k === 'ai' ? `<div class=aicfg><span class=m>Niveau${adm ? '' : ' (réglé par l’organisateur)'}</span>${segb(p, 'skill', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']], k.skill)}<span class=m>Prise de risque</span>${segb(p, 'risk', [[2, 'Prudente'], [3, 'Normale'], [4, 'Osée']], k.risk)}</div>` : ''}`; };
   const spect = M.members.filter(m => !m.quit && seatOfMember(m.id) < 0);
   return `<div class=pad>${M.status === 'lobby' && adm ? '<button class="b p w" data-a="start" style="margin:0 0 12px">Lancer la partie</button>' : ''}
@@ -723,7 +723,7 @@ function joueursH() {
 }
 /* ---------- Réglages de la partie (roue crantée) ---------- */
 function paramsH() {
-  const v = G.V, M = G.M, adm = isAdmin(), o = M.meta ? M.meta.opts : {}, e = entry(G.gid) || {}, nt = e.notif || P.notif || {};
+  const v = G.V, M = G.M, adm = isAdmin(), gst = isGuest(), o = M.meta ? M.meta.opts : {}, e = entry(G.gid) || {}, nt = e.notif || P.notif || {};
   const sect = (n, t, body, lock) => `<div class="c psec"><h2><span class=pn>${n}</span>${t}${lock ? ' <span class=tag>organisateur</span>' : ''}</h2>${body}</div>`;
   const tgb = (act, on, label, sub) => `<button class="tg ${on ? 'on' : ''}" data-a="${act}"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><i></i></button>`;
   const hist = histOf(), ttl = o.ttl | 0;
@@ -731,12 +731,12 @@ function paramsH() {
    ${sect(1, 'Nom de la partie', adm ? `<div class=row style="flex-wrap:nowrap"><label class=sr for=gname>Nom</label><input type=text id=gname maxlength="60" value="${esc(M.meta ? M.meta.title : '')}" style="flex:1;min-width:0"><button class="b s p" data-a="grename2">Renommer</button></div><div class=m id=gnh></div>` : `<div><b>${esc(M.meta ? M.meta.title : '')}</b></div><div class=m>Seul l’organisateur peut la renommer.</div>`)}
    ${sect(2, 'Règles', `<div class=m>${rulesTxt(o)}</div>${adm ? `<div class=row style="margin-top:8px"><button class="b s" data-a="rules">Modifier les règles…</button><button class="b s" data-a="reset">Recommencer à zéro…</button>${v && v.phase === 'over' ? '<button class="b s p" data-a="revanche">Revanche</button>' : ''}</div>` : ''}`)}
    ${sect(3, 'Discussion', `${tgb('gchat', chatOn(), 'Bandeau de discussion sur le plateau', 'pour cette partie')}${tgb('tgbub2', bubOn(), 'Bulles près des joueurs')}<span class=lab>Messages tout prêts <small class=m>(communs à toutes tes parties)</small></span><div id=gqed></div>`)}
-   ${sect(4, 'Apparence', appearanceH(adm), adm)}
-   ${sect(5, 'Notifications', `${tgb('gnturn', nt.turn, 'Me prévenir quand c’est à moi de jouer', 'si l’écran du jeu n’est pas affiché')}${tgb('gnmsg', nt.msg, 'Me prévenir des nouveaux messages')}<div class=m>Vibrations et sons : dans ton profil.</div>`)}
-   ${sect(6, 'Codes de connexion', `<div class=lrow><span>Code d’invitation <b class=code>${M.meta ? esc(M.meta.code) : ''}</b></span><button class="b s" data-a="cpy" data-k="code">Copier</button></div>
+   ${gst ? '' : sect(4, 'Apparence', appearanceH(adm), adm)}
+   ${sect(gst ? 4 : 5, 'Notifications', `${tgb('gnturn', nt.turn, 'Me prévenir quand c’est à moi de jouer', 'si l’écran du jeu n’est pas affiché')}${tgb('gnmsg', nt.msg, 'Me prévenir des nouveaux messages')}<div class=m>Vibrations et sons : dans ton profil.</div>`)}
+   ${sect(gst ? 5 : 6, 'Codes de connexion', `<div class=lrow><span>Code d’invitation <b class=code>${M.meta ? esc(M.meta.code) : ''}</b></span><button class="b s" data-a="cpy" data-k="code">Copier</button></div>
      <div class=lrow><span><b>Lien d’invitation</b><small>pour un nouveau joueur</small></span><div class=row><button class="b s" data-a="cpy" data-k="inv">Copier</button><button class="b s" data-a="shr" data-k="inv">Partager</button><button class="b s" data-a="qr" data-k="inv">QR code</button></div></div>
      <div class=lrow><span><b>Mon lien de connexion</b><small>pour ouvrir la partie à ta place sur un autre appareil : ne le donne pas</small></span><div class=row><button class="b s" data-a="cpy" data-k="con">Copier</button><button class="b s" data-a="shr" data-k="con">Partager</button><button class="b s" data-a="qr" data-k="con">QR code</button></div></div>`)}
-   ${sect(7, 'Archivage et durée de vie', `<div class=row><button class="b s" data-a="arch">Archiver</button><button class="b s" data-a="leave">Quitter la partie…</button>${adm ? '<button class="b s d" data-a="delgame">Supprimer la partie…</button>' : ''}</div>
+   ${gst ? sect(6, 'Quitter la partie', `<div class=m style="margin-bottom:8px">Ta place sera libérée ; l’organisateur pourra la donner à une IA.</div><div class=row><button class="b s d" data-a="leave">Quitter la partie…</button></div>`) : sect(7, 'Archivage et durée de vie', `<div class=row><button class="b s" data-a="arch">Archiver</button><button class="b s" data-a="leave">Quitter la partie…</button>${adm ? '<button class="b s d" data-a="delgame">Supprimer la partie…</button>' : ''}</div>
      <span class=lab>Durée de vie${adm ? '' : ' (réglée par l’organisateur)'}</span><div class=seg>${[[0, 'Celle du site'], [30, '30 j'], [90, '3 mois'], [365, '1 an']].map(([d, l]) => `<button class="${ttl === d ? 'on' : ''}" data-a="gttl" data-v="${d}" ${adm ? '' : 'disabled'}>${l}</button>`).join('')}</div>
      <div class=m style="margin-top:6px">Sans activité pendant cette durée, la partie est supprimée automatiquement.</div>
      ${!OFF.on && adm && window.SPCApp && SPCApp.toLocal ? `<div class=row style="margin-top:10px"><button class="b s p" data-a="tolocal">Passer la partie sans Internet</button></div>` : ''}
@@ -1018,21 +1018,23 @@ function pausedList() {
     /* un téléphone qui se met en veille quelques secondes ne bloque pas la table : 20 s de grâce en plus des 30 s du serveur */
     const os = G.offSince || (G.offSince = {}); if (mem.online || mem.quit) delete os[mem.id]; else if (!os[mem.id]) os[mem.id] = Date.now();
     if (mem.quit || (os[mem.id] && Date.now() - os[mem.id] > 20000)) out.push({ p, mem, quit: !!mem.quit }); }
+  /* sans Internet, la partie dépend du téléphone de l'organisateur : s'il ne répond plus, on l'attend */
+  if (OFF.on && !isAdmin()) { const adm = G.M.members.find(m => m.role === 'admin' && !m.quit); if (adm && !out.some(x => x.mem.id === adm.id)) { const os = G.offSince || (G.offSince = {}); if (adm.online) delete os[adm.id]; else if (!os[adm.id]) os[adm.id] = Date.now(); if (os[adm.id] && Date.now() - os[adm.id] > 20000) out.push({ p: -1, mem: adm, quit: false }); } }
   return out;
 }
-const canDecide = () => isAdmin() || !G.M.members.some(m => m.role === 'admin' && !m.quit && m.online && m.id !== G.M.me);
+const canDecide = () => isAdmin() || !isGuest() && !OFF.on && !G.M.members.some(m => m.role === 'admin' && !m.quit && m.online && m.id !== G.M.me);
 function pauseR() {
   if (!G || !$('#vjeu')) return; const L = pausedList(); let box = $('#pausebox');
   clearTimeout(G.pT); if (G.offSince && Object.keys(G.offSince).length) { const g = G; G.pT = setTimeout(() => { if (G === g) pauseR(); }, 4000); }
   if (!L.length) { if (box) box.remove(); if (G.wasPaused) { G.wasPaused = false; popClose('pause'); toast('La partie reprend'); if (G.H) hostRun(); } return; }
-  const dec = canDecide(), why = x => `${esc(x.mem.name)} ${x.quit ? 'a quitté la partie' : 'ne répond plus'}`;
+  const dec = canDecide(), isOrg = x => x.mem.role === 'admin', why = x => isOrg(x) && OFF.on ? `L’organisateur (${esc(x.mem.name)}) ne répond plus` : `${esc(x.mem.name)} ${x.quit ? 'a quitté la partie' : 'ne répond plus'}`;
   if (!box) { box = document.createElement('div'); box.id = 'pausebox'; $('#vjeu').appendChild(box); }
-  setHTML(box, `<div class=pbi>${icon(IC.pause || IC.users, 22)}</div><div class=pbt><b>Partie en pause</b><span>${L.map(why).join(' · ')}</span>${dec ? '' : '<small>L’organisateur choisit : l’attendre ou la remplacer par une IA.</small>'}</div>${dec ? `<button class="b s p" data-a="prepl" data-p="${L[0].p}">Remplacer…</button>` : ''}`);
+  setHTML(box, `<div class=pbi>${icon(IC.pause || IC.users, 22)}</div><div class=pbt><b>Partie en pause</b><span>${L.map(why).join(' · ')}</span>${dec ? '' : L.some(isOrg) && OFF.on ? '<small>La partie est sur son téléphone : attends son retour.</small>' : '<small>L’organisateur choisit : l’attendre ou la remplacer par une IA.</small>'}</div>${dec ? `<button class="b s p" data-a="prepl" data-p="${L[0].p}">Remplacer…</button>` : ''}`);
   const key = L.map(x => x.mem.id + (x.quit ? 'q' : '')).join(',');
   if (G.pauseKey !== key) {
     G.pauseKey = key; G.wasPaused = true; const x = L[0];
     if (dec) popOpen(`<div class=gpt>${why(x)}</div><p>La partie est en pause pour tout le monde. ${x.quit ? 'Tu peux la faire remplacer par une IA, ou attendre qu’un autre joueur prenne sa place avec le QR code d’invitation.' : 'Veux-tu l’attendre ou la remplacer par une IA ?'}</p><div class=acts><button class=b data-a="pwait">Attendre</button><button class="b p" data-a="prepl" data-p="${x.p}">Remplacer par une IA…</button></div>`, 'pause');
-    else popOpen(`<div class=gpt>Partie en pause</div><p>${why(x)}. L’organisateur choisit de l’attendre ou de la remplacer par une IA.</p><div class=acts><button class="b p" data-a="pok">D’accord</button></div>`, 'pause');
+    else popOpen(`<div class=gpt>Partie en pause</div><p>${why(x)}. ${isOrg(x) && OFF.on ? 'La partie est sur son téléphone : elle reprendra dès qu’il revient (appli ouverte, Wi-Fi actif).' : 'L’organisateur choisit de l’attendre ou de la remplacer par une IA.'}</p><div class=acts><button class="b p" data-a="pok">D’accord</button></div>`, 'pause');
   }
 }
 function replaceForm(p, free) {

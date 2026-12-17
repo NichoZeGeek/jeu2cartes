@@ -35,6 +35,12 @@ Activez le certificat SSL (HTTPS) : il est nécessaire pour installer l'appli su
 ## Mises à jour
 Renvoyez les fichiers modifiés **sauf `api/config.php` et `api/acct_key.php`**. La base est mise à jour toute seule au premier appel.
 
+### 1.9 (17 décembre 2026)
+- Sans Internet, les invités qui jouent dans leur navigateur (sans l'appli) n'ont plus que leur partie : pas de flèche vers le menu général, une seule partie à la fois (rejoindre une autre partie quitte la précédente), écran d'explication quand ils n'en ont pas.
+- Ils ne peuvent pas être organisateurs ni créer de partie ni remplacer un joueur par une IA (refusé aussi par le serveur du téléphone). Si l'organisateur ne répond plus, la partie se met en pause et ils attendent son retour.
+- Leurs Réglages n'ont plus Apparence ni Archivage : seulement « Quitter la partie ».
+- Le site en ligne et l'appli ne changent pas.
+
 ### 1.8 (17 décembre 2026)
 - Nouveau style « Ardoise de bistrot » (Profil › Apparence › Style de l'appli) : ardoise sombre, craie et or, titres DM Serif Display, texte Work Sans, notes à la main en Caveat. Les polices sont fournies dans `fonts/` (aucun appel à Google Fonts, marche aussi sans Internet).
 - Coupe : on touche la tranche du paquet, la vue zoome sur l'angle, on monte ou descend le doigt pour placer la coupe (le paquet du dessus se soulève) et la coupe se fait au relâcher. Bouton « Au hasard » ; au clavier : flèches puis Entrée.

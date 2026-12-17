@@ -180,8 +180,11 @@ public final class Api {
     boolean seatFree(Game g, Object s) { if ("ai".equals(sk(s))) return true; Member m = g.member(str(get(s, "mid"))); return m != null && m.quit; }
     void ensureAdmin(Game g) {
         for (Member m : g.members) if ("admin".equals(m.role) && !m.quit) return;
-        for (Object s : g.seats) if ("h".equals(sk(s))) { Member m = g.member(str(get(s, "mid"))); if (m != null && !m.quit) { m.role = "admin"; return; } }
+        /* sans Internet, seul l'appli du téléphone peut organiser : un invité (navigateur sur le Wi-Fi) ne devient jamais admin */
+        for (Object s : g.seats) if ("h".equals(sk(s))) { Member m = g.member(str(get(s, "mid"))); if (m != null && !m.quit && !guest(m)) { m.role = "admin"; return; } }
+        for (Member m : g.members) if (!m.quit && !guest(m)) { m.role = "admin"; return; }
     }
+    static boolean guest(Member m) { return m.ip != null && !m.ip.isEmpty(); }
     static final long REQ_TTL = 180000;
     List<Object> reqsOf(Game g) { long n = now(); g.reqs.removeIf(x -> n - lng(get(x, "at"), 0) >= REQ_TTL); return new ArrayList<>(g.reqs); }
     boolean adminOnline(Game g, String except) { long n = now(); for (Member m : g.members) if ("admin".equals(m.role) && !m.quit && !m.id.equals(except) && m.seenAt > n - 45000) return true; return false; }
@@ -250,6 +253,7 @@ public final class Api {
         R("GET", "/health", "none", (r, c) -> o("ok", true, "offline", true, "app", "android", "longpoll", (long) LONGPOLL, "online", online(), "tls", (long) tlsPort));
 
         R("POST", "/games", "none", (r, c) -> {
+            if (!r.loopback) throw E(403, "app_only");   // les invités du Wi-Fi rejoignent, ils ne créent pas
             Map<String, Object> b = r.b();
             String title = slice(jtrim(str(b.get("title"))), 80); if (title.isEmpty()) title = "Coinche";
             Map<String, Object> opts = cleanOpts(b.get("opts")); String name = cleanName(b.get("name")), av = cleanAv(b.get("av"));
@@ -314,7 +318,7 @@ public final class Api {
                 long v = lng(r.q("v", "0"), 0), m = lng(r.q("m", "0"), 0), cs = lng(r.q("c", "0"), 0), a = lng(r.q("a", "0"), 0), rr = lng(r.q("r", "-1"), -1);
                 boolean h = "1".equals(r.q("h", "")), pend = "1".equals(r.q("p", "")), wantState = "1".equals(r.q("s", "1"));
                 long wait = "1".equals(r.q("w", "")) ? LONGPOLL * 1000L : 0; long deadline = now() + wait; long xc = lng(r.q("x", "-1"), -1);
-                Member mem = g.member(me); long n = now(); if (mem != null && n - mem.seenAt > 15000) mem.seenAt = n; if (mem != null) { mem.ip = r.loopback ? "" : r.ip; if (!r.loopback) ipSeen.put(r.ip, n); }
+                Member mem = g.member(me); long n = now(); if (mem != null && n - mem.seenAt > 15000) mem.seenAt = n; if (mem != null) { mem.ip = r.loopback ? "" : r.ip; if (!r.loopback) { ipSeen.put(r.ip, n); if ("admin".equals(mem.role)) { mem.role = "member"; ensureAdmin(g); changed(); } } }
                 long hostTouch = 0; Integer seat; boolean isHost;
                 while (true) {
                     if (g.deletedAt > 0) throw E(410, "game_deleted");
@@ -402,6 +406,7 @@ public final class Api {
             g.seats.set(seat, o("k", "h", "mid", c.mid)); g.mver++; changed(); return o("ok", true);
         });
         R("POST", "/g/([a-z0-9]{6,16})/replace", "member", (r, c) -> {
+            if (!r.loopback) throw E(403, "app_only");   // remplacer par une IA : seulement depuis l'appli
             int seat = seatArg(r); Game g = c.g; writable(g);
             if (seatOf(g.seats, c.mid) == null && !"admin".equals(c.role)) throw E(403, "no_seat");
             if (!"h".equals(sk(g.seats.get(seat)))) throw E(409, "seat_ai");

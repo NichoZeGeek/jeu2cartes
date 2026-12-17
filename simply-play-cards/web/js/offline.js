@@ -34,6 +34,8 @@ export function doPrint() { if (window.SPCApp && SPCApp.print) SPCApp.print(); e
 export function openExternal(url) { if (window.SPCApp && SPCApp.openExternal) SPCApp.openExternal(url); else location.href = url; }
 
 /* ---------- appli Android : deux vues ouvertes en même temps (en ligne / sans Internet), bascule instantanée ---------- */
+/* invité : navigateur sur le Wi-Fi du téléphone hôte, sans l'appli → une seule partie, pas d'organisation */
+export const isGuest = () => OFF.on && !OFF.app;
 export const inApp = () => !!(window.SPCApp && (SPCApp.show || SPCApp.setMode));
 export const appNew = () => !!(window.SPCApp && SPCApp.show);
 /* aller dans l'autre vue de l'appli : 'web' (parties en ligne) ou 'local' (parties sans Internet) */

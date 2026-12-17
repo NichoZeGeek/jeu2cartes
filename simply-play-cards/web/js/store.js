@@ -57,6 +57,7 @@ export const GL = ls.get('spc.games') || [];           // [{gid, mid, token, tit
 export function saveGL() { ls.set('spc.games', GL); vaultSoon(); }
 export const entry = gid => GL.find(g => g.gid === gid);
 export function addGame(e) { const i = GL.findIndex(g => g.gid === e.gid); if (i >= 0) GL[i] = Object.assign(GL[i], e); else GL.unshift(Object.assign({ at: Date.now() }, e)); saveGL(); }
+export function onlyGame(gid) { const l = GL.filter(g => g.gid === gid); if (l.length && l.length !== GL.length) { GL.splice(0, GL.length, ...l); saveGL(); } }
 export function dropGame(gid) { const i = GL.findIndex(g => g.gid === gid); if (i >= 0) { GL.splice(i, 1); saveGL(); } }
 
 /* ---------- appels au serveur ---------- */

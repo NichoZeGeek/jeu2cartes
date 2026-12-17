@@ -538,3 +538,4 @@ details.archs>summary::-webkit-details-marker{display:none}
 .skin.k-bistrot .sv{background:#1F2A26;color:#F3EEDF}.skin.k-bistrot .sv b{font:400 1.25rem/1 "DM Serif Display",Georgia,serif;border-bottom:2px solid #E9B949;align-self:flex-start;padding-bottom:3px}
 .skin.k-bistrot .sv em{font:700 1.05rem/1 Caveat,cursive;color:#E9B949;font-style:normal;transform:rotate(-3deg);align-self:flex-start}
 .skin.k-bistrot .sv i{display:block;height:20px;border-radius:5px;border:1.5px dashed #6B7A72;width:70%}
+.gh.guest{padding-left:14px}
