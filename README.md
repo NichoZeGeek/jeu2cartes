@@ -1,5 +1,7 @@
 # Cartes : salon de jeux de cartes entre amis
 
+> **Nouveau : [Simply Play Cards](simply-play-cards/)**, la coinche entre amis en version web (PHP/MySQL) et en appli Android qui marche sans Internet (APK dans les Releases).
+
 Belote, belote coinchée, jeu libre (dont la crapette) : en local sur un seul appareil, ou **en ligne** avec un lien personnel par joueur.
 Chaque siège est **humain ou IA** (réglé par l'administrateur, modifiable en cours de partie).
 

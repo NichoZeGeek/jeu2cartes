@@ -1,0 +1,86 @@
+# Compile l'appli Android « Simply Play Cards » (jeu sans Internet) et publie l'APK dans les Releases du dépôt.
+name: Simply Play Cards – APK Android
+
+on:
+  push:
+    branches: [main, simply-play-cards]
+    paths:
+      - 'simply-play-cards/**'
+      - '.github/workflows/simply-play-cards-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: spc-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Essai du serveur du jeu (Java, sans Android)
+        run: |
+          cd simply-play-cards/android
+          mkdir -p /tmp/srv && javac --release 11 -d /tmp/srv app/src/main/java/fr/simplyplaycards/server/*.java devserver/DevMain.java
+
+      - name: Clé de signature (secrets GitHub, facultatif)
+        env:
+          KS: ${{ secrets.SPC_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS" ]; then echo "$KS" | base64 -d > "$RUNNER_TEMP/spc.jks"; echo "SPC_KEYSTORE=$RUNNER_TEMP/spc.jks" >> "$GITHUB_ENV"; echo "clé privée utilisée"; else echo "clé d'essai du dépôt"; fi
+
+      - name: Compilation de l'APK
+        env:
+          SPC_KEYSTORE_PASSWORD: ${{ secrets.SPC_KEYSTORE_PASSWORD }}
+          SPC_KEY_ALIAS: ${{ secrets.SPC_KEY_ALIAS }}
+          SPC_KEY_PASSWORD: ${{ secrets.SPC_KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          cd simply-play-cards/android
+          # Maven Central limite parfois les téléchargements (429) : jusqu'à 3 essais
+          for n in 1 2 3; do
+            if gradle --no-daemon --stacktrace assembleRelease 2>&1 | tee build.log; then break; fi
+            [ "$n" = 3 ] && exit 1; echo "Nouvel essai dans 60 s"; sleep 60
+          done
+          VER=$(grep -m1 "versionName" app/build.gradle | sed -E "s/.*'(.*)'.*/\1/")
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          cp app/build/outputs/apk/release/app-release.apk "SimplyPlayCards-$VER.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SimplyPlayCards-apk
+          path: simply-play-cards/android/SimplyPlayCards-*.apk
+
+      - name: Publication dans les Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="spc-apk-v${VER}.${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" "simply-play-cards/android/SimplyPlayCards-$VER.apk" \
+            --target "$GITHUB_SHA" \
+            --title "Simply Play Cards $VER (Android, build $GITHUB_RUN_NUMBER)" \
+            --notes "Appli Android de Simply Play Cards $VER : coinche entre amis, avec ou sans Internet (le téléphone hôte crée un Wi-Fi local). Branche ${GITHUB_REF_NAME}, commit ${GITHUB_SHA::7}. Installer : ouvrir le fichier .apk sur le téléphone et autoriser l’installation."
+
+      - name: Journal de compilation en cas d'échec
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd simply-play-cards/android
+          [ -f build.log ] || echo "pas de journal" > build.log
+          gh release create "spc-build-failed-${GITHUB_RUN_NUMBER}" build.log --target "$GITHUB_SHA" --prerelease \
+            --title "Échec de compilation ${GITHUB_RUN_NUMBER}" --notes "Journal de compilation (à supprimer)." || true

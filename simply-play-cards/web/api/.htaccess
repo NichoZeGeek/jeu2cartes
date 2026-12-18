@@ -1,0 +1,17 @@
+# Toutes les requêtes /api/v1/... sont traitées par index.php
+DirectoryIndex index.php
+Options -Indexes
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^ index.php [L]
+</IfModule>
+<IfModule mod_setenvif.c>
+  SetEnvIf Authorization "(.+)" HTTP_AUTHORIZATION=$1
+</IfModule>
+# Ces fichiers ne sont jamais appelés directement
+<FilesMatch "^(config|config\.example|lib|acct|acct_key)\.php$">
+  Require all denied
+</FilesMatch>

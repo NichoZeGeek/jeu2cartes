@@ -1,0 +1,47 @@
+plugins { id 'com.android.application' }
+
+// Les fichiers du jeu sont ceux de la version web (../../web), copiés dans l'APK à chaque compilation.
+def webDir = file("../../web")
+def wwwOut = layout.buildDirectory.dir("generated/spcweb")
+def copyWeb = tasks.register('copyWeb', Sync) {
+    from(webDir) {
+        exclude 'api/**', 'admin/**', '**/*.php', '**/*.md', '**/.htaccess', 'sw.js'
+    }
+    into wwwOut.map { it.dir('www') }
+}
+
+android {
+    namespace 'fr.simplyplaycards.app'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'fr.simplyplaycards.app'
+        minSdk 26
+        targetSdk 34
+        versionCode 19
+        versionName '1.9'
+        // adresse du site Simply Play Cards (mode en ligne, transferts)
+        buildConfigField 'String', 'ONLINE_URL', '"https://simply-play-cards.letusgeek.com"'
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        // Clé fournie par les secrets GitHub si elle existe, sinon la clé d'essai du dépôt (publique : à remplacer avant le Play Store)
+        spc {
+            def ks = System.getenv('SPC_KEYSTORE')
+            storeFile ks ? file(ks) : file('spc-test.jks')
+            storePassword System.getenv('SPC_KEYSTORE_PASSWORD') ?: 'simplyplay'
+            keyAlias System.getenv('SPC_KEY_ALIAS') ?: 'spc'
+            keyPassword System.getenv('SPC_KEY_PASSWORD') ?: 'simplyplay'
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.spc }
+        debug { signingConfig signingConfigs.spc }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    sourceSets { main { assets.srcDirs += [wwwOut.get().asFile] } }
+    lint { abortOnError false; checkReleaseBuilds false }
+}
+tasks.named('preBuild') { dependsOn copyWeb }
